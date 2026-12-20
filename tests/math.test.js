@@ -7,7 +7,7 @@
  * The "default" example is the simulator's starting setup:
  *   Phase 1 (N–S): G = 30, Y = 4, AR = 2     Phase 2 (E–W): G = 25, Y = 4, AR = 2
  *   s = 1900 veh/h/lane, l1 = 2 s, e = 2 s
- *   Volumes: N 500, S 450, E 300, W 350 veh/h
+ *   Volumes: N 500, S 450, E 300, W 350 veh/h, one through lane each (no turns)
  */
 const { test } = TestRunner;
 
@@ -17,7 +17,13 @@ function defaultSettings() {
       { label: 'N–S', green: 30, yellow: 4, allRed: 2 },
       { label: 'E–W', green: 25, yellow: 4, allRed: 2 },
     ],
-    volumes: { N: 500, S: 450, E: 300, W: 350 },
+    // One through-only lane per approach, exactly the Stage 1–6 setup.
+    demand: {
+      N: { lanes: 1, L: 0, T: 500, R: 0 },
+      S: { lanes: 1, L: 0, T: 450, R: 0 },
+      E: { lanes: 1, L: 0, T: 300, R: 0 },
+      W: { lanes: 1, L: 0, T: 350, R: 0 },
+    },
     satFlow: 1900,
     startupLost: 2,
     yellowUsed: 2,
@@ -115,14 +121,16 @@ test('Queue discharge: t_n = t_G + l1 + (n − 1)·h', (t) => {
   // Vehicles served in one green = 14 (≈ s·g/3600 = 1900 × 25 / 3600 = 13.2, rounded up
   // because the first one goes right at the start of the window).
   // Delay of the 1st vehicle (arrived at 5.0) = 38 − 5 = 33 s.
-  const s = { ...defaultSettings(), volumes: { N: 0, S: 0, E: 0, W: 0 } };
+  const s = defaultSettings();
+  for (const id of ['N', 'S', 'E', 'W']) s.demand[id].T = 0;
   const sim = Traffic.createSimulation(s);
   const east = sim.approaches.find((a) => a.approach.id === 'E');
-  for (let k = 0; k < 20; k++) east.vehicles.push({ id: 1000 + k, arrive: 5 + 0.1 * k, depart: null });
+  const lane = east.lanes[0];
+  for (let k = 0; k < 20; k++) lane.vehicles.push({ id: 1000 + k, arrive: 5 + 0.1 * k, depart: null, move: 'T', lane: 0 });
   const departures = [];
-  for (let time = 1; time <= 135; time++) { // past the 2nd window's close at 67 + 63 = 130
+  for (let time = 1; time <= 135; time++) { // past the end of the 2nd phase 2 at 67 + 67 = 134
     Traffic.advance(sim, time);
-    for (const v of east.vehicles) if (v.depart !== null && !departures[v.id - 1000]) departures[v.id - 1000] = v.depart;
+    for (const v of lane.vehicles) if (v.depart !== null && !departures[v.id - 1000]) departures[v.id - 1000] = v.depart;
   }
   t.close('1st vehicle crosses', departures[0], 38, 1e-9);
   t.close('2nd vehicle crosses', departures[1], 39.895, 0.001);
@@ -131,9 +139,10 @@ test('Queue discharge: t_n = t_G + l1 + (n − 1)·h', (t) => {
   t.close('Delay of 1st vehicle', departures[0] - 5, 33, 1e-9);
   // 14 crossed in the first green, 6 were left over → that green is a cycle failure.
   // In the second green the remaining 6 all cross → no failure.
-  t.equal('Greens checked', east.stats.cycles, 2);
-  t.equal('Cycle failures', east.stats.failures, 1);
-  t.equal('Max queue at start of green', east.stats.maxQueue, 20);
+  const stats = east.groups[0].stats;
+  t.equal('Greens checked', stats.cycles, 2);
+  t.equal('Cycle failures', stats.failures, 1);
+  t.equal('Max queue at start of green', stats.maxQueue, 20);
 });
 
 /* ======================= Performance (Stage 3) ======================= */
@@ -237,8 +246,8 @@ test('Webster suggestion for the simulator default', (t) => {
   // G = g + l1 − e = g → 19 s and 14 s;  final C = (19+4+2) + (14+4+2) = 45 s
   // X_c = 0.4474 × 45 / 33 = 0.610
   const r = Webster.suggest(defaultSettings());
-  t.equal('Critical approach, phase 1', r.critical[0].id, 'N');
-  t.equal('Critical approach, phase 2', r.critical[1].id, 'W');
+  t.equal('Critical lane group, phase 1', r.critical[0].id, 'N LTR');
+  t.equal('Critical lane group, phase 2', r.critical[1].id, 'W LTR');
   t.close('Y', r.Y, 0.4474, 0.0001);
   t.close('L', r.L, 12, 1e-9);
   t.close('C_o before rounding', r.rawCycle, 41.62, 0.01);
@@ -253,9 +262,225 @@ test('Webster suggestion for the simulator default', (t) => {
 
 test('Webster when demand is too high (Y ≥ 1)', (t) => {
   // N 1100/1900 = 0.579, E 900/1900 = 0.474 → Y = 1.053 ≥ 1 → use the 150 s maximum and warn
-  const s = { ...defaultSettings(), volumes: { N: 1100, S: 900, E: 900, W: 800 } };
+  const s = defaultSettings();
+  s.demand.N.T = 1100; s.demand.S.T = 900; s.demand.E.T = 900; s.demand.W.T = 800;
   const r = Webster.suggest(s);
   t.close('Y', r.Y, 1.053, 0.001);
   t.equal('Cycle set to maximum', r.cycle, 150);
   t.ok('A warning is shown', r.notes.length > 0);
+});
+
+/* =================== Lanes, turns and lane groups (Stage 7) =================== */
+
+// Stage 7 example settings: start from the default timing (C = 67 s, g1 = 30 s)
+// and give each approach its own lanes and turning volumes.
+function stage7Settings(demand) {
+  const s = defaultSettings();
+  s.demand = { ...s.demand, ...demand };
+  return s;
+}
+
+test('Lane layout rule and lane groups', (t) => {
+  // 1 lane: [LTR] one group · 2: [L | TR] · 3: [L | T | TR] · 4: [L | T | T | TR]
+  t.equal('1 lane', Lanes.layoutLabel(1), 'LTR');
+  t.equal('2 lanes', Lanes.layoutLabel(2), 'L | TR');
+  t.equal('3 lanes', Lanes.layoutLabel(3), 'L | T | TR');
+  t.equal('4 lanes', Lanes.layoutLabel(4), 'L | T | T | TR');
+  t.equal('1 lane → 1 lane group', Lanes.layout(1).groups.length, 1);
+  t.equal('4 lanes → 2 lane groups', Lanes.layout(4).groups.length, 2);
+  t.equal('4 lanes: TR group has 3 lanes', Lanes.layout(4).groups[1].lanes.length, 3);
+  t.equal('Through lanes, 1-lane approach', Lanes.throughLanes(1), 1);
+  t.equal('Through lanes, 3-lane approach', Lanes.throughLanes(3), 2);
+});
+
+test('Right-turn factor and lane utilization', (t) => {
+  // f_RT = 1 / (1 + P_R (E_R − 1)) with E_R = 1.18
+  //   P_R = 0.2 → 1 / (1 + 0.2 × 0.18) = 1 / 1.036 = 0.96525
+  //   P_R = 0   → 1;   P_R = 1 → 1 / 1.18 = 0.84746
+  t.close('f_RT, 20 % right turns', Lanes.rightTurnFactor(0.2), 0.96525, 0.00001);
+  t.close('f_RT, no right turns', Lanes.rightTurnFactor(0), 1, 1e-12);
+  t.close('f_RT, all right turns', Lanes.rightTurnFactor(1), 0.84746, 0.00001);
+  // HCM default f_LU: 1 lane 1.000, 2 lanes 0.952, 3 lanes 0.908
+  t.close('f_LU, 2 lanes', Lanes.laneUtilization(2), 0.952, 1e-12);
+  t.close('f_LU, 3 lanes', Lanes.laneUtilization(3), 0.908, 1e-12);
+  // 2-lane group, 20 % right: s = 1900 × 2 × 0.952 × 0.96525 = 3491.9 veh/h
+  t.close('Adjusted s, 2-lane TR group', 1900 * 2 * Lanes.laneUtilization(2) * Lanes.rightTurnFactor(0.2), 3491.9, 0.1);
+});
+
+test('Permitted left: gap-acceptance filtering rate s_p', (t) => {
+  // v_o = 600 veh/h → q = 600 / 3600 = 0.16667 veh/s
+  // e^(−q t_c) = e^(−0.16667 × 4.5) = e^(−0.75) = 0.47237
+  // 1 − e^(−q t_f) = 1 − e^(−0.41667) = 1 − 0.65924 = 0.34076
+  // s_p = 3600 × 0.16667 × 0.47237 / 0.34076 = 831.7 veh/h
+  t.close('s_p with v_o = 600', Lanes.permittedLeftRate(600), 831.7, 0.1);
+  // No oncoming traffic: one left-turner every t_f = 2.5 s → 3600 / 2.5 = 1440 veh/h
+  t.close('s_p with v_o = 0', Lanes.permittedLeftRate(0), 1440, 1e-9);
+  // Heavier oncoming traffic leaves fewer gaps
+  t.ok('s_p falls as v_o rises', Lanes.permittedLeftRate(1000) < Lanes.permittedLeftRate(600));
+});
+
+test('Permitted left capacity c_L (one oncoming through lane)', (t) => {
+  // v_o = 600, s_o = 1900, g = 30, C = 67
+  // g_s = v_o (C − g) / (s_o − v_o) = 600 × 37 / 1300 = 17.077 s (oncoming queue clearing)
+  // g_u = g − g_s = 12.923 s
+  // gaps: s_p g_u / C = 831.73 × 12.923 / 67 = 160.43 veh/h
+  // sneakers: 2 × 3600 / 67 = 107.46 veh/h
+  // c_L = 160.43 + 107.46 = 267.89 veh/h
+  const r = Lanes.permittedLeftCapacity({ v_o: 600, s_o: 1900, g: 30, C: 67 });
+  t.close('g_s', r.g_s, 17.077, 0.001);
+  t.close('g_u', r.g_u, 12.923, 0.001);
+  t.close('Capacity from gaps', r.cGap, 160.43, 0.01);
+  t.close('Capacity from sneakers', r.cSneak, 107.46, 0.01);
+  t.close('c_L', r.c, 267.89, 0.01);
+  // Oncoming flow at or above its saturation flow: no gaps all green, only sneakers
+  const jam = Lanes.permittedLeftCapacity({ v_o: 2000, s_o: 1900, g: 30, C: 67 });
+  t.close('Oversaturated oncoming: g_s = g', jam.g_s, 30, 1e-9);
+  t.close('Oversaturated oncoming: only sneakers', jam.c, 107.46, 0.01);
+});
+
+test('Lane groups of a 3-lane approach (L | T | TR)', (t) => {
+  // N: 3 lanes, L 100, T 500, R 100.  Oncoming S: 2 lanes (L | TR), T 550, R 50.
+  // Opposing through group: v_o = 550 + 50 = 600; P_R,o = 50/600 = 0.08333
+  //   f_RT,o = 1 / (1 + 0.08333 × 0.18) = 0.98522;  s_o = 1900 × 1 × 1 × 0.98522 = 1871.9
+  // Left group: g_s = 600 × 37 / (1871.9 − 600) = 17.454 s;  g_u = 12.546 s
+  //   c_L = 831.73 × 12.546 / 67 + 107.46 = 155.75 + 107.46 = 263.21 veh/h;  X = 100 / 263.21 = 0.380
+  // TR group: 2 lanes, v = 600, P_R = 100/600 = 0.16667
+  //   f_RT = 1 / (1 + 0.16667 × 0.18) = 0.97087;  f_LU = 0.952
+  //   s = 1900 × 2 × 0.952 × 0.97087 = 3512.2 veh/h;  c = 3512.2 × 30 / 67 = 1572.6;  X = 0.3815
+  const s = stage7Settings({ N: { lanes: 3, L: 100, T: 500, R: 100 }, S: { lanes: 2, L: 0, T: 550, R: 50 } });
+  const r = Lanes.analyzeApproach(s, 'N');
+  const [L, TR] = r.groups;
+  t.equal('Groups', r.groups.map((g) => g.id).join(','), 'L,TR');
+  t.close('Opposing flow v_o', r.opp.v_o, 600, 1e-9);
+  t.close('Opposing saturation flow s_o', r.opp.s_o, 1871.9, 0.1);
+  t.close('g_s', r.left.g_s, 17.454, 0.001);
+  t.close('Left capacity c_L', L.c, 263.21, 0.01);
+  t.close('Left v/c', L.X, 0.380, 0.001);
+  t.close('TR f_RT', TR.factors.f_RT, 0.97087, 0.00001);
+  t.close('TR saturation flow s', TR.s, 3512.2, 0.1);
+  t.close('TR capacity c', TR.c, 1572.6, 0.1);
+  t.close('TR v/c', TR.X, 0.3815, 0.0001);
+});
+
+test('Shared lane (LTR) with a permitted left', (t) => {
+  // N: 1 lane, L 50, T 400, R 50.  Oncoming S: 1 lane, T 600 → v_o = 600, s_o = 1900.
+  // c_L (as if the lefts had their own lane) = 267.89 veh/h (previous test)
+  // Left-turn saturation flow s_L = c_L · C / g = 267.89 × 67 / 30 = 598.28 veh/h
+  // E_L = s0 / s_L = 1900 / 598.28 = 3.1757 (one left uses the green of 3.18 through cars)
+  // P_L = 50/500 = 0.1 → f_LT = 1 / (1 + 0.1 × 2.1757) = 0.82130
+  // P_R = 0.1 → f_RT = 1 / (1 + 0.1 × 0.18) = 0.98232
+  // s = 1900 × 0.82130 × 0.98232 = 1532.9 veh/h;  c = 1532.9 × 30 / 67 = 686.4;  X = 500 / 686.4 = 0.7285
+  const s = stage7Settings({ N: { lanes: 1, L: 50, T: 400, R: 50 }, S: { lanes: 1, L: 0, T: 600, R: 0 } });
+  const g = Lanes.analyzeApproach(s, 'N').groups[0];
+  t.equal('One group, LTR', g.id, 'LTR');
+  t.close('E_L', g.factors.E_L, 3.1757, 0.0001);
+  t.close('f_LT', g.factors.f_LT, 0.82130, 0.00001);
+  t.close('f_RT', g.factors.f_RT, 0.98232, 0.00001);
+  t.close('Saturation flow s', g.s, 1532.9, 0.1);
+  t.close('Capacity c', g.c, 686.4, 0.1);
+  t.close('v/c', g.X, 0.7285, 0.0001);
+});
+
+// Helper: a simulation with no random traffic, so we can place vehicles by hand.
+function emptySim(demand) {
+  const s = stage7Settings(demand);
+  for (const id of ['N', 'S', 'E', 'W']) { s.demand[id].L = 0; s.demand[id].T = 0; s.demand[id].R = 0; }
+  const sim = Traffic.createSimulation(s);
+  const ap = (id) => sim.approaches.find((a) => a.approach.id === id);
+  let nextId = 5000;
+  const place = (id, laneIndex, move, arrive) => {
+    const v = { id: nextId++, arrive, depart: null, move, lane: laneIndex };
+    ap(id).lanes[laneIndex].vehicles.push(v);
+    return v;
+  };
+  const run = (until) => { for (let time = 0.5; time <= until; time += 0.5) Traffic.advance(sim, time); };
+  return { sim, ap, place, run };
+}
+
+test('Simulation: a permitted left waits for a gap of t_c', (t) => {
+  // Phase 1 effective green: opens 0 + 2 = 2, closes 30 + 2 = 32. h = 1.8947 s.
+  // Oncoming (S) through vehicles reach the stop line at 1, 3 and 10.
+  //   They cross at 2 (window opens), max(3, 2 + 1.8947) = 3.895, and 10.
+  // A left-turner on the N approach (left-turn lane) arrives at 0.
+  //   At 2: an oncoming vehicle crosses now → no gap. At 3.895: another crosses.
+  //   After it, the next oncoming vehicle is 10 − 3.895 = 6.1 s away ≥ t_c = 4.5,
+  //   so the left-turner turns at 3.895.
+  const { place, run } = emptySim({ N: { lanes: 2, L: 0, T: 0, R: 0 }, S: { lanes: 1, L: 0, T: 0, R: 0 } });
+  const o1 = place('S', 0, 'T', 1), o2 = place('S', 0, 'T', 3), o3 = place('S', 0, 'T', 10);
+  const left = place('N', 0, 'L', 0);
+  run(40);
+  t.close('1st oncoming crosses', o1.depart, 2, 1e-9);
+  t.close('2nd oncoming crosses', o2.depart, 3.895, 0.001);
+  t.close('3rd oncoming crosses', o3.depart, 10, 1e-9);
+  t.close('Left turns in the 6.1 s gap', left.depart, 3.895, 0.001);
+});
+
+test('Simulation: no gaps → lefts go at the end of green (sneakers)', (t) => {
+  // 20 oncoming vehicles queue from t = 0. They cross at 2 + (k − 1) × 1.8947:
+  // the 16th at 2 + 15 × 1.8947 = 30.421; the 17th would be 32.316 > 32 (green over).
+  // Gaps of 1.89 s are all shorter than t_c = 4.5 s, so 4 waiting left-turners turn:
+  //   1st at 30.421 (oncoming flow has stopped for this green)
+  //   2nd at 30.421 + t_f = 32.921 (sneaker, during the yellow)
+  //   3rd at 32.921 + 2.5 = 35.421 (sneaker; phase ends at 36)
+  //   4th: only 2 sneakers per cycle → next cycle. The 4 remaining oncoming vehicles
+  //        cross at 69, 70.89, 72.79, 74.684; then the 4th left turns at 74.684.
+  const { ap, place, run } = emptySim({ N: { lanes: 2, L: 0, T: 0, R: 0 }, S: { lanes: 1, L: 0, T: 0, R: 0 } });
+  for (let k = 0; k < 20; k++) place('S', 0, 'T', 0.01 * k);
+  const lefts = [0, 0.1, 0.2, 0.3].map((a) => place('N', 0, 'L', a));
+  run(80);
+  t.close('1st left', lefts[0].depart, 30.421, 0.001);
+  t.close('2nd left (sneaker)', lefts[1].depart, 32.921, 0.001);
+  t.close('3rd left (sneaker)', lefts[2].depart, 35.421, 0.001);
+  t.close('4th left waits a cycle', lefts[3].depart, 74.684, 0.001);
+  // Cycle failure in the left group: 4 waiting at the start of green, 1 still waiting at its end
+  const st = ap('N').groups[0].stats;
+  t.equal('Left group cycle failures', st.failures, 1);
+});
+
+test('Simulation: lane choice, turns use the right lanes', (t) => {
+  // N: 3 lanes (L | T | TR), L 100, T 800, R 100 for 2 h.
+  // Right-turners must use lane 3 and left-turners lane 1. Through drivers pick
+  // the shorter line, so the two through lanes should carry similar totals:
+  // lane 2 gets more throughs because lane 3 also has the slower right-turners.
+  const s = stage7Settings({ N: { lanes: 3, L: 100, T: 800, R: 100 } });
+  const sim = Traffic.createSimulation(s);
+  const n = sim.approaches[0];
+  let wrongLane = 0;
+  const served = [0, 0, 0];
+  const seen = new Set();
+  for (let time = 1; time <= 7200; time++) {
+    Traffic.advance(sim, time);
+    for (const lane of n.lanes) for (const v of lane.vehicles) {
+      if (v.depart === null || seen.has(v.id)) continue;
+      seen.add(v.id);
+      served[lane.index]++;
+      if ((v.move === 'R' && lane.index !== 2) || (v.move === 'L' && lane.index !== 0) || (v.move === 'T' && lane.index === 0)) wrongLane++;
+    }
+  }
+  t.equal('Every vehicle in an allowed lane', wrongLane, 0);
+  // Expected: lane 1 ≈ 200 (100 × 2 h). Lanes 2 + 3 ≈ 1800, split roughly evenly.
+  t.ok(`Left lane served ${served[0]} ≈ 200`, Math.abs(served[0] - 200) < 60);
+  const share = served[1] / (served[1] + served[2]);
+  t.ok(`Lane 2 share of the TR group ${share.toFixed(3)} between 0.45 and 0.60`, share > 0.45 && share < 0.6);
+});
+
+test('Webster with lane groups', (t) => {
+  // N: 3 lanes, T 1000 only → TR group: s = 1900 × 2 × 0.952 = 3617.6, y = 1000 / 3617.6 = 0.27643
+  // S: 1 lane, T 450 → y = 0.23684 (smaller) → critical in phase 1 is N TR
+  // Phase 2: W 350 / 1900 = 0.18421 (E 300 is smaller) → critical W LTR
+  // Y = 0.27643 + 0.18421 = 0.46064;  L = 12 s
+  // C_o = (1.5 × 12 + 5) / (1 − 0.46064) = 23 / 0.53936 = 42.64 → 45 s
+  // g1 = 0.27643 / 0.46064 × 33 = 19.80 → G1 = 20;  g2 = 13.20 → G2 = 13
+  // X_c = 0.46064 × 45 / 33 = 0.628
+  const s = stage7Settings({ N: { lanes: 3, L: 0, T: 1000, R: 0 } });
+  const r = Webster.suggest(s);
+  t.equal('Critical lane group, phase 1', r.critical[0].id, 'N TR');
+  t.close('y of N TR', r.critical[0].y, 0.27643, 0.00001);
+  t.equal('Critical lane group, phase 2', r.critical[1].id, 'W LTR');
+  t.close('Y', r.Y, 0.46064, 0.00001);
+  t.close('C_o', r.rawCycle, 42.64, 0.01);
+  t.equal('C', r.cycle, 45);
+  t.equal('G1', r.greens[0].G, 20);
+  t.equal('G2', r.greens[1].G, 13);
+  t.close('X_c', r.Xc, 0.628, 0.001);
 });
