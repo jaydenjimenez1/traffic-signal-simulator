@@ -38,46 +38,74 @@
     <section class="card">
       <h2>What it models</h2>
       <ul>
-        <li><b>Intersection:</b> one isolated four-leg intersection with one through lane per approach
-          (north, south, east, west). There are no turns.</li>
+        <li><b>Intersection:</b> one isolated four-leg intersection. Each approach (north, south, east, west)
+          has 1–4 lanes and left, through and right volumes. One lane is shared by everybody (LTR); with
+          2–4 lanes the first is a left-turn lane and the last is shared through/right (L | T … | TR).</li>
+        <li><b>Lane groups:</b> as in the HCM, lanes are analyzed in groups: the left-turn lane (L), the
+          through and through/right lanes (TR), or the single shared lane (LTR). Each group gets an adjusted
+          saturation flow s = s<sub>0</sub> · N · f<sub>LU</sub> · f<sub>LT</sub> · f<sub>RT</sub>, a capacity
+          c = s·g/C, a v/c ratio, a delay and a LOS.</li>
+        <li><b>Turns:</b> a right-turner counts as E<sub>R</sub> = 1.18 through cars. Every left turn is
+          <i>permitted</i>: it yields to oncoming through and right traffic and turns only through a gap of at
+          least t<sub>c</sub> = 4.5 s; left-turners follow each other by t<sub>f</sub> = 2.5 s, and up to 2
+          waiting left-turners (“sneakers”) finish turning as the green ends.</li>
         <li><b>Signal:</b> fixed-time (pretimed) control with two phases, north–south then east–west.
           Each phase has green, yellow, and all-red intervals, and the cycle repeats unchanged.</li>
-        <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each approach.
+        <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each movement.
           The time between arrivals is exponentially distributed. Random numbers are seeded, so a reset
           replays exactly the same traffic.</li>
         <li><b>Discharge:</b> vehicles can cross the stop line only during the <i>effective green</i>,
           which starts l<sub>1</sub> seconds after the green comes on (start-up lost time) and ends e seconds
-          into the yellow. Queued vehicles cross one per saturation headway h = 3600/s, first come, first served.</li>
+          into the yellow. Each lane is its own first-come, first-served queue. A through vehicle crosses one
+          saturation headway h = 3600/s<sub>0</sub> after the vehicle ahead; a right-turner E<sub>R</sub>·h after it.</li>
         <li><b>Delay:</b> each vehicle’s delay is the time from reaching the stop line to crossing it.
           The app shows the average of that (“sim”) next to the Highway Capacity Manual control-delay
           estimate (“HCM”).</li>
-        <li><b>Cycle failure:</b> a vehicle that was already waiting when an effective green began is still
-          waiting when it ends.</li>
+        <li><b>Cycle failure:</b> in a lane group, a vehicle that was already waiting when an effective green
+          began is still waiting when the phase ends.</li>
         <li><b>Timing suggestion:</b> Webster’s optimum cycle length, with effective green split in proportion
-          to the critical flow ratios.</li>
+          to the critical flow ratios. The critical flow ratio of a phase is the largest y = v/s among its lane groups.</li>
       </ul>
     </section>
 
     <section class="card">
       <h2>How one vehicle is handled</h2>
       <ol>
-        <li>Its arrival time at the stop line is drawn at random: previous arrival + (−ln(1 − U) / λ).</li>
-        <li>Its crossing time is the latest of: its arrival, one saturation headway after the vehicle ahead,
-          and the next moment inside an effective-green window for its phase.</li>
-        <li>Its delay = crossing time − arrival time is added to its approach’s totals.</li>
-        <li>At the end of every effective green, the approach is checked for vehicles left over from the
-          start of that green (cycle failure).</li>
+        <li>Its arrival time at the stop line is drawn at random for its movement: previous arrival + (−ln(1 − U) / λ).</li>
+        <li>It picks the allowed lane with the fewest vehicles still waiting (ties: the lane nearer the center).</li>
+        <li>Through or right: its crossing time is the latest of its arrival, one headway (h or E<sub>R</sub>·h)
+          after the vehicle ahead in its lane, and the next moment inside an effective-green window.</li>
+        <li>Permitted left: it also waits until the next oncoming through/right vehicle is at least
+          t<sub>c</sub> away, or, if it was already waiting, until the green ends and it can sneak through.</li>
+        <li>Its delay = crossing time − arrival time is added to its lane group’s totals.</li>
+        <li>After every phase, each lane group is checked for vehicles left over from the start of that green
+          (cycle failure).</li>
       </ol>
       <p>Crossing times are calculated exactly, not rounded to animation frames, so the results don’t
-        depend on the speed setting or how fast the computer is.</p>
+        depend on the speed setting or how fast the computer is. Vehicles are let through in time order
+        across all lanes, because a left-turner reacts to oncoming vehicles in other lanes.</p>
     </section>
 
     <section class="card">
       <h2>Simplifying assumptions</h2>
       <ul>
-        <li><b>Through traffic only, one lane per approach.</b> There are no left or right turns, so no
-          permitted-left conflicts, protected phases, or turning saturation-flow adjustments.</li>
-        <li><b>One saturation flow for every approach.</b> The base rate isn’t adjusted for lane width,
+        <li><b>A fixed lane layout.</b> Lanes are always L | T … | TR (or one LTR lane). There are no
+          exclusive right-turn lanes, no double left-turn lanes, and no shared left/through lane on a
+          multi-lane approach. The left-turn lane is drawn as long as the road, so it never overflows.</li>
+        <li><b>Left turns are permitted only.</b> There are no protected left-turn arrows yet (Stage 8).</li>
+        <li><b>A simple gap rule.</b> Every driver accepts the same gap (t<sub>c</sub> = 4.5 s) and follow-up
+          time (t<sub>f</sub> = 2.5 s); real drivers differ. The two opposing left-turners never block each
+          other, and a waiting left-turner is held at the stop line (the point queue) rather than inside the
+          intersection.</li>
+        <li><b>Lane choice by shortest line.</b> Drivers pick the allowed lane with the fewest vehicles
+          waiting and never change lanes afterward. Real drivers also pick lanes for their next turn downstream,
+          which is why the HCM’s default f<sub>LU</sub> is a little lower than what the simulation measures.</li>
+        <li><b>Simplified HCM lane-group method.</b> The turning factors use through-car equivalents
+          (f = 1 / [1 + P(E − 1)]) instead of every HCM sub-step. The oncoming saturation flow s<sub>o</sub>
+          used for g<sub>s</sub> ignores the oncoming approach’s own left-turners. g<sub>s</sub> uses the average
+          oncoming queue, not cycle-by-cycle values.</li>
+        <li><b>No pedestrians.</b> Right-turners never wait for people in the crosswalk.</li>
+        <li><b>One base saturation flow for every lane.</b> The base rate isn’t adjusted for lane width,
           heavy vehicles, grade, parking, bus blockage, or area type, as the HCM does.</li>
         <li><b>Point (vertical) queue.</b> Vehicles are stacked at the stop line with no physical length.
           A vehicle joins the queue when it <i>would have</i> reached the stop line at free-flow speed. The animation
@@ -90,7 +118,7 @@
           vehicle wouldn’t lose that time.</li>
         <li><b>Isolated intersection with random arrivals.</b> There are no upstream signals creating
           platoons (PF = 1), and queues never spill back from or into neighboring intersections.</li>
-        <li><b>No pedestrians.</b> Green times aren’t checked against pedestrian walk and clearance times.</li>
+        <li><b>No pedestrian timing.</b> Green times aren’t checked against pedestrian walk and clearance times.</li>
         <li><b>Yellow and all-red are your inputs.</b> They aren’t calculated from approach speed and
           intersection width (the ITE kinematic method).</li>
         <li><b>Constant demand.</b> The arrival rate doesn’t change during the run (no peak hour factor or
@@ -109,6 +137,14 @@
         <li><b>The start is optimistic.</b> The intersection starts empty, and stats restart whenever an input
           changes. Let it run for several minutes of simulated time for steady numbers. The Webster comparison
           uses a 10-minute warm-up followed by 1 simulated hour.</li>
+        <li><b>Permitted lefts and shared lanes: sim and HCM can disagree, on purpose.</b> The HCM delay
+          formula assumes a lane group’s vehicles leave evenly across the green. Left-turners really get
+          nothing until the oncoming queue clears, and in a single shared lane one waiting left-turner blocks
+          every through car behind it. So the simulation often shows more delay for L and LTR groups than the
+          HCM estimate. With heavy oncoming traffic the simulation also finds a little more left-turn capacity
+          than c<sub>L</sub>, because in some cycles the random oncoming queue is shorter than average.</li>
+        <li><b>A permitted left’s saturation flow depends on the timing.</b> Webster’s method uses the left-turn
+          s from your current timing, so suggesting twice in a row can give a slightly different answer.</li>
         <li><b>Webster’s method is a starting point.</b> It minimizes delay for an isolated fixed-time
           signal with random arrivals. It doesn’t consider coordination with nearby signals, pedestrian
           minimums, actuated control, or agency timing policies. Cycles are kept between 40 and 150 s.</li>
@@ -136,13 +172,28 @@
           <tr><th>λ = v / 3600</th><td>Arrival rate, veh/s</td></tr>
           <tr><th>t<sub>a</sub> = −ln(1 − U) / λ</th><td>Random time between arrivals (exponential)</td></tr>
           <tr><th>P(n) = (λt)<sup>n</sup> e<sup>−λt</sup> / n!</th><td>Poisson probability of n arrivals in time t</td></tr>
-          <tr><th>h = 3600 / s</th><td>Saturation headway</td></tr>
+          <tr><th>h = 3600 / s<sub>0</sub></th><td>Saturation headway of through cars; right turns E<sub>R</sub>·h, permitted lefts t<sub>f</sub></td></tr>
           <tr><th>g = G − l<sub>1</sub> + e</th><td>Effective green</td></tr>
           <tr><th>t<sub>n</sub> = t<sub>G</sub> + l<sub>1</sub> + (n − 1) h</th><td>When the n-th queued vehicle crosses</td></tr>
         </tbody>
       </table>
 
-      <h3>Performance (HCM, pretimed, isolated)</h3>
+      <h3>Lanes, turns and lane groups</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>P<sub>L</sub> = v<sub>L</sub> / v<sub>g</sub>, P<sub>R</sub> = v<sub>R</sub> / v<sub>g</sub></th><td>Share of the lane group turning left / right</td></tr>
+          <tr><th>f<sub>RT</sub> = 1 / [1 + P<sub>R</sub>(E<sub>R</sub> − 1)]</th><td>Right-turn factor, E<sub>R</sub> = 1.18</td></tr>
+          <tr><th>f<sub>LU</sub> = v<sub>g</sub> / (N v<sub>max</sub>)</th><td>Lane utilization; HCM defaults 1.000, 0.952, 0.908 for 1, 2, 3 lanes</td></tr>
+          <tr><th>v<sub>o</sub> = v<sub>T,o</sub> + v<sub>R,o</sub>; s<sub>o</sub> = s<sub>0</sub> N<sub>o</sub> f<sub>LU</sub> f<sub>RT,o</sub></th><td>Oncoming flow and its saturation flow</td></tr>
+          <tr><th>g<sub>s</sub> = v<sub>o</sub>(C − g) / (s<sub>o</sub> − v<sub>o</sub>)</th><td>Green time while the oncoming queue clears (at most g)</td></tr>
+          <tr><th>s<sub>p</sub> = v<sub>o</sub> e<sup>−v<sub>o</sub>t<sub>c</sub>/3600</sup> / (1 − e<sup>−v<sub>o</sub>t<sub>f</sub>/3600</sup>)</th><td>Left turns through gaps, t<sub>c</sub> = 4.5 s, t<sub>f</sub> = 2.5 s</td></tr>
+          <tr><th>c<sub>L</sub> = s<sub>p</sub>(g − g<sub>s</sub>)/C + 2 · 3600/C</th><td>Permitted left-turn capacity, with 2 sneakers per cycle</td></tr>
+          <tr><th>E<sub>L</sub> = s<sub>0</sub> / (c<sub>L</sub> C/g); f<sub>LT</sub> = 1 / [1 + P<sub>L</sub>(E<sub>L</sub> − 1)]</th><td>Left turns in a single shared lane</td></tr>
+          <tr><th>s = s<sub>0</sub> N f<sub>LU</sub> f<sub>LT</sub> f<sub>RT</sub></th><td>Adjusted saturation flow of a lane group (left-turn lane: s = c<sub>L</sub> C/g)</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Performance (HCM, pretimed, isolated, per lane group)</h3>
       <table class="vars">
         <tbody>
           <tr><th>c = s · g / C</th><td>Capacity</td></tr>
@@ -158,7 +209,7 @@
       <h3>Webster’s method</h3>
       <table class="vars">
         <tbody>
-          <tr><th>y = v / s</th><td>Flow ratio. The largest in each phase is the critical y<sub>i</sub></td></tr>
+          <tr><th>y = v / s</th><td>Flow ratio of a lane group. The largest in each phase is the critical y<sub>i</sub></td></tr>
           <tr><th>Y = Σ y<sub>i</sub></th><td>Sum of critical flow ratios (must be &lt; 1)</td></tr>
           <tr><th>t<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e)</th><td>Lost time per phase; L = Σ t<sub>L,i</sub></td></tr>
           <tr><th>C<sub>o</sub> = (1.5 L + 5) / (1 − Y)</th><td>Optimum cycle length, rounded up to 5 s</td></tr>
@@ -173,7 +224,9 @@
         <i>G</i>, <i>Y</i>, <i>AR</i>: green, yellow, all-red (s) ·
         <i>C</i>: cycle length (s) ·
         <i>v</i>: volume (veh/h) ·
-        <i>s</i>: saturation flow (veh/h/lane) ·
+        <i>s<sub>0</sub></i>: base saturation flow (veh/h/lane) ·
+        <i>s</i>: adjusted saturation flow of a lane group (veh/h) ·
+        <i>N</i>: lanes ·
         <i>l<sub>1</sub></i>: start-up lost time (s) ·
         <i>e</i>: extension of effective green into the yellow (s) ·
         <i>g</i>: effective green (s) ·
@@ -190,12 +243,17 @@
     <section class="card">
       <h2>How it was checked</h2>
       <ul>
-        <li><a href="tests/">17 automated tests (87 checks)</a> compare the code with hand calculations
+        <li><a href="tests/">27 automated tests (150 checks)</a> compare the code with hand calculations
           for cycle timing, the discharge of a 20-vehicle queue, capacity, v/c, uniform and incremental delay
-          (light, near-capacity, and over-capacity cases), every LOS boundary, and Webster’s method.</li>
-        <li>Over 4 simulated hours with default volumes, the measured delay (14–17 s/veh) agreed with the HCM
-          estimate (16–19 s/veh) within a few seconds. The HCM value is slightly higher because d<sub>2</sub>
-          is a conservative 15-minute estimate.</li>
+          (light, near-capacity, and over-capacity cases), every LOS boundary, Webster’s method, the lane layout,
+          turning and lane-utilization factors, permitted left-turn gap acceptance and capacity, shared lanes,
+          and simulated left-turners waiting for gaps and sneaking through at the end of green.</li>
+        <li>Over 4 simulated hours with the default lanes and volumes, the through/right lane groups’ measured
+          delay (12–16 s/veh) agreed with the HCM estimate (12–18 s/veh). Left-turn groups measured 3–4 s more
+          than the HCM estimate, for the reason given under Limitations.</li>
+        <li>With far more left-turners than can turn, the simulation served 753, 523, 315 and 164 left
+          turns per hour against oncoming flows of 0, 300, 600 and 900 veh/h; the capacity formula gives
+          752, 485, 268 and 107.</li>
         <li>Over 10 simulated hours at 500 veh/h, the model generated 5,040 arrivals against 5,000 expected,
           well within normal random variation.</li>
       </ul>
@@ -206,6 +264,9 @@
       <ul class="refs">
         <li>Transportation Research Board. <i>Highway Capacity Manual: A Guide for Multimodal Mobility
           Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds.)</li>
+        <li>Transportation Research Board. <i>Highway Capacity Manual 2010</i> and <i>Highway Capacity Manual
+          2000</i>. (Default lane utilization factors, right-turn equivalent E<sub>R</sub> = 1.18, permitted
+          left-turn critical headway 4.5 s and follow-up headway 2.5 s, and 2 sneakers per cycle.)</li>
         <li>Webster, F. V. <i>Traffic Signal Settings.</i> Road Research Technical Paper No. 39.
           Her Majesty’s Stationery Office, London, 1958.</li>
         <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023.

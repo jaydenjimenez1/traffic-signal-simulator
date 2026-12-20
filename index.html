@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic Signal Timing Simulator</title>
-  <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection.">
+  <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection with multiple lanes, turning movements and permitted left turns.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="wrap header-row">
       <div>
         <h1>Traffic Signal Timing Simulator</h1>
-        <p class="tagline">A two-phase, fixed-time signal at a four-way intersection, with random traffic</p>
+        <p class="tagline">A two-phase, fixed-time signal at a four-way intersection, with lanes, turning traffic and random arrivals</p>
       </div>
       <nav class="site-nav" aria-label="Site">
         <a href="./" aria-current="page">Simulator</a>
@@ -84,44 +84,54 @@
     <!-- ===== Traffic demand and discharge ===== -->
     <section class="card controls-card">
       <h2>Traffic</h2>
-      <p class="hint">Volume = average arrival rate. One through lane per approach.</p>
+      <p class="hint">Volumes are average arrival rates in veh/h. Lanes count from the center line:
+        with 2 or more, the first is a left-turn lane and the last is shared through/right.
+        Left turns are permitted (they yield to oncoming traffic).</p>
 
       <table class="timing-table demand-table">
         <thead>
           <tr>
             <th scope="col">Approach</th>
-            <th scope="col">Volume <span class="sym">v</span><span class="unit">veh/h</span></th>
-            <th scope="col" class="num">Queue</th>
-            <th scope="col" class="num">Arrived</th>
-            <th scope="col" class="num">Served</th>
+            <th scope="col">Lanes <span class="sym">N</span></th>
+            <th scope="col">Left <span class="sym">v<sub>L</sub></span></th>
+            <th scope="col">Through <span class="sym">v<sub>T</sub></span></th>
+            <th scope="col">Right <span class="sym">v<sub>R</sub></span></th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">N<span class="sub">Southbound</span></th>
-            <td><input type="number" data-approach="N" value="500" min="0" max="1500" step="25" aria-label="North approach volume"></td>
-            <td class="num" id="qN">0</td><td class="num" id="aN">0</td><td class="num" id="dN">0</td>
+            <th scope="row">N<span class="sub">Southbound</span><span class="sub lanes-label" id="layoutN"></span></th>
+            <td><select data-lanes="N" aria-label="North approach number of lanes"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></td>
+            <td><input type="number" data-approach="N" data-move="L" value="100" min="0" max="1500" step="10" aria-label="North approach left-turn volume"></td>
+            <td><input type="number" data-approach="N" data-move="T" value="450" min="0" max="2500" step="10" aria-label="North approach through volume"></td>
+            <td><input type="number" data-approach="N" data-move="R" value="80" min="0" max="1500" step="10" aria-label="North approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">S<span class="sub">Northbound</span></th>
-            <td><input type="number" data-approach="S" value="450" min="0" max="1500" step="25" aria-label="South approach volume"></td>
-            <td class="num" id="qS">0</td><td class="num" id="aS">0</td><td class="num" id="dS">0</td>
+            <th scope="row">S<span class="sub">Northbound</span><span class="sub lanes-label" id="layoutS"></span></th>
+            <td><select data-lanes="S" aria-label="South approach number of lanes"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></td>
+            <td><input type="number" data-approach="S" data-move="L" value="80" min="0" max="1500" step="10" aria-label="South approach left-turn volume"></td>
+            <td><input type="number" data-approach="S" data-move="T" value="420" min="0" max="2500" step="10" aria-label="South approach through volume"></td>
+            <td><input type="number" data-approach="S" data-move="R" value="70" min="0" max="1500" step="10" aria-label="South approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">E<span class="sub">Westbound</span></th>
-            <td><input type="number" data-approach="E" value="300" min="0" max="1500" step="25" aria-label="East approach volume"></td>
-            <td class="num" id="qE">0</td><td class="num" id="aE">0</td><td class="num" id="dE">0</td>
+            <th scope="row">E<span class="sub">Westbound</span><span class="sub lanes-label" id="layoutE"></span></th>
+            <td><select data-lanes="E" aria-label="East approach number of lanes"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></td>
+            <td><input type="number" data-approach="E" data-move="L" value="60" min="0" max="1500" step="10" aria-label="East approach left-turn volume"></td>
+            <td><input type="number" data-approach="E" data-move="T" value="250" min="0" max="2500" step="10" aria-label="East approach through volume"></td>
+            <td><input type="number" data-approach="E" data-move="R" value="50" min="0" max="1500" step="10" aria-label="East approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">W<span class="sub">Eastbound</span></th>
-            <td><input type="number" data-approach="W" value="350" min="0" max="1500" step="25" aria-label="West approach volume"></td>
-            <td class="num" id="qW">0</td><td class="num" id="aW">0</td><td class="num" id="dW">0</td>
+            <th scope="row">W<span class="sub">Eastbound</span><span class="sub lanes-label" id="layoutW"></span></th>
+            <td><select data-lanes="W" aria-label="West approach number of lanes"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></td>
+            <td><input type="number" data-approach="W" data-move="L" value="40" min="0" max="1500" step="10" aria-label="West approach left-turn volume"></td>
+            <td><input type="number" data-approach="W" data-move="T" value="280" min="0" max="2500" step="10" aria-label="West approach through volume"></td>
+            <td><input type="number" data-approach="W" data-move="R" value="50" min="0" max="1500" step="10" aria-label="West approach right-turn volume"></td>
           </tr>
         </tbody>
       </table>
 
       <div class="settings-grid">
-        <label>Saturation flow <span class="sym">s</span>
+        <label>Base saturation flow <span class="sym">s<sub>0</sub></span>
           <span class="unit">veh/h/lane</span>
           <input type="number" data-setting="satFlow" value="1900" min="1000" max="2400" step="50">
         </label>
@@ -146,11 +156,12 @@
         </div>
         <div class="intersection-summary" id="intersectionSummary"></div>
       </div>
-      <div class="perf-grid" id="perfGrid"></div>
+      <div class="perf-grid groups" id="perfGrid"></div>
       <p class="hint perf-note">
         <b>Sim</b> = measured from the simulated vehicles (delay averaged over vehicles that
         have crossed). <b>HCM</b> = calculated with the Highway Capacity Manual control-delay formula.
-        <b>Max queue</b> = the longest line of vehicles waiting at the start of a green. The big letter is LOS from the simulated delay.
+        <b>Max queue</b> = the longest line of vehicles waiting at the start of a green. The big letter is the approach LOS from the simulated delay.
+        Each row is a <b>lane group</b>: L = left-turn lane, TR = through and through/right lanes, LTR = one shared lane.
         Stats restart whenever you change an input, so they always describe the current settings.
       </p>
     </section>
@@ -185,8 +196,8 @@
         <h3 class="vars-title">Variables</h3>
         <table class="vars">
           <tbody>
-            <tr><th>y</th><td>Flow ratio of an approach: demand as a share of saturation flow</td><td>—</td></tr>
-            <tr><th>y<sub>i</sub></th><td>Critical flow ratio of phase i: the largest y among the approaches that move in that phase</td><td>—</td></tr>
+            <tr><th>y</th><td>Flow ratio of a lane group: its volume as a share of its adjusted saturation flow s</td><td>—</td></tr>
+            <tr><th>y<sub>i</sub></th><td>Critical flow ratio of phase i: the largest y among the lane groups that move in that phase</td><td>—</td></tr>
             <tr><th>Y</th><td>Sum of the critical flow ratios for all phases</td><td>—</td></tr>
             <tr><th>t<sub>L,i</sub></th><td>Lost time of phase i = l<sub>1</sub> + l<sub>2</sub></td><td>s</td></tr>
             <tr><th>L</th><td>Total lost time per cycle: time no approach can use at saturation flow</td><td>s</td></tr>
@@ -276,14 +287,14 @@
       </div>
 
       <div class="formula-block">
-        <h3>Expected arrivals per cycle</h3>
+        <h3>Expected arrivals per cycle (whole approach)</h3>
         <p class="formula">n<sub>a</sub> = v · C / 3600</p>
         <p class="plugged" id="fArrCycle"></p>
       </div>
 
       <div class="formula-block">
-        <h3>Saturation headway</h3>
-        <p class="formula">h = 3600 / s</p>
+        <h3>Saturation headways</h3>
+        <p class="formula">h = 3600 / s<sub>0</sub> &nbsp;·&nbsp; h<sub>R</sub> = E<sub>R</sub> h &nbsp;·&nbsp; h<sub>L</sub> = t<sub>f</sub></p>
         <p class="plugged" id="fHeadway"></p>
       </div>
 
@@ -294,8 +305,8 @@
       </div>
 
       <div class="formula-block">
-        <h3>Most vehicles served per green</h3>
-        <p class="formula">n<sub>s</sub> = g<sub>i</sub> / h = s · g<sub>i</sub> / 3600</p>
+        <h3>Most through vehicles served per lane per green</h3>
+        <p class="formula">n<sub>s</sub> = g<sub>i</sub> / h = s<sub>0</sub> · g<sub>i</sub> / 3600</p>
         <p class="plugged" id="fServed"></p>
       </div>
 
@@ -308,20 +319,118 @@
       <h3 class="vars-title">Variables</h3>
       <table class="vars">
         <tbody>
-          <tr><th>v</th><td>Volume: average arrival rate on an approach</td><td>veh/h</td></tr>
+          <tr><th>v</th><td>Volume: average arrival rate of one movement (left, through or right)</td><td>veh/h</td></tr>
           <tr><th>λ</th><td>The same arrival rate expressed per second (lambda)</td><td>veh/s</td></tr>
           <tr><th>U</th><td>A uniform random number between 0 and 1</td><td>—</td></tr>
           <tr><th>t<sub>a</sub></th><td>Random time gap between two consecutive arrivals</td><td>s</td></tr>
           <tr><th>P(n)</th><td>Probability that exactly n vehicles arrive in a period of length t</td><td>—</td></tr>
           <tr><th>n<sub>a</sub></th><td>Average number of vehicles arriving per cycle</td><td>veh</td></tr>
-          <tr><th>s</th><td>Saturation flow rate: the flow a queue discharges at once moving, if the green never ended</td><td>veh/h/lane</td></tr>
-          <tr><th>h</th><td>Saturation headway: time between queued vehicles crossing the stop line</td><td>s/veh</td></tr>
+          <tr><th>s<sub>0</sub></th><td>Base saturation flow rate: the flow one lane of through cars discharges at once moving, if the green never ended</td><td>veh/h/lane</td></tr>
+          <tr><th>h</th><td>Saturation headway of through cars: time between queued vehicles crossing the stop line</td><td>s/veh</td></tr>
+          <tr><th>h<sub>R</sub>, h<sub>L</sub></th><td>Headway behind the vehicle ahead for a right-turner (E<sub>R</sub>·h) and a permitted left-turner (t<sub>f</sub>)</td><td>s/veh</td></tr>
           <tr><th>l<sub>1</sub></th><td>Start-up lost time: green time lost while the first drivers react and accelerate</td><td>s</td></tr>
           <tr><th>e</th><td>Extension of effective green: the part of the yellow that drivers keep using</td><td>s</td></tr>
           <tr><th>l<sub>2</sub></th><td>Clearance lost time: the part of yellow + all-red nobody uses, l<sub>2</sub> = Y + AR − e</td><td>s</td></tr>
           <tr><th>g<sub>i</sub></th><td>Effective green: the time phase i is really usable at rate s</td><td>s</td></tr>
-          <tr><th>n<sub>s</sub></th><td>Most vehicles one effective green can serve</td><td>veh</td></tr>
+          <tr><th>n<sub>s</sub></th><td>Most through vehicles one lane can serve in one effective green</td><td>veh</td></tr>
           <tr><th>t<sub>G</sub></th><td>Moment the green indication comes on</td><td>s</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <!-- ===== The math: lanes and turns (Stage 7) ===== -->
+    <section class="card full math">
+      <h2>The math: lanes, turns and lane groups</h2>
+
+      <div class="formula-block">
+        <h3>Lane groups</h3>
+        <p class="formula">1 lane: LTR &nbsp;·&nbsp; 2–4 lanes: L | T … | TR</p>
+        <p class="plugged" id="fLayout"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Share of turning vehicles</h3>
+        <p class="formula">P<sub>L</sub> = v<sub>L</sub> / v<sub>g</sub> &nbsp;·&nbsp; P<sub>R</sub> = v<sub>R</sub> / v<sub>g</sub></p>
+        <p class="plugged" id="fShares"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Right-turn adjustment</h3>
+        <p class="formula">f<sub>RT</sub> = 1 / [1 + P<sub>R</sub> (E<sub>R</sub> − 1)]</p>
+        <p class="plugged" id="fRT"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Lane utilization</h3>
+        <p class="formula">f<sub>LU</sub> = v<sub>g</sub> / (N · v<sub>max</sub>)</p>
+        <p class="plugged" id="fLU"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Oncoming flow</h3>
+        <p class="formula">v<sub>o</sub> = v<sub>T,o</sub> + v<sub>R,o</sub> &nbsp;·&nbsp; s<sub>o</sub> = s<sub>0</sub> N<sub>o</sub> f<sub>LU</sub> f<sub>RT,o</sub></p>
+        <p class="plugged" id="fOpp"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Time the oncoming queue blocks lefts</h3>
+        <p class="formula">g<sub>s</sub> = v<sub>o</sub> (C − g) / (s<sub>o</sub> − v<sub>o</sub>)</p>
+        <p class="plugged" id="fGs"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Left turns through gaps (gap acceptance)</h3>
+        <p class="formula">s<sub>p</sub> = v<sub>o</sub> e<sup>−v<sub>o</sub>t<sub>c</sub>/3600</sup> / (1 − e<sup>−v<sub>o</sub>t<sub>f</sub>/3600</sup>)</p>
+        <p class="plugged" id="fSp"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Permitted left-turn capacity</h3>
+        <p class="formula">c<sub>L</sub> = s<sub>p</sub> (g − g<sub>s</sub>) / C + n<sub>sn</sub> · 3600 / C</p>
+        <p class="plugged" id="fCL"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Left turns in a shared lane</h3>
+        <p class="formula">E<sub>L</sub> = s<sub>0</sub> / (c<sub>L</sub> C / g) &nbsp;·&nbsp; f<sub>LT</sub> = 1 / [1 + P<sub>L</sub> (E<sub>L</sub> − 1)]</p>
+        <p class="plugged" id="fShared"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Adjusted saturation flow of a lane group</h3>
+        <p class="formula">s = s<sub>0</sub> · N · f<sub>LU</sub> · f<sub>LT</sub> · f<sub>RT</sub> &nbsp;·&nbsp; left lane: s = c<sub>L</sub> C / g</p>
+        <p class="plugged" id="fSatAdj"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>The gap rule in the simulation</h3>
+        <p class="plugged">A left-turner at the front of its lane turns at time t only if the next oncoming
+          through or right vehicle crosses at t + t<sub>c</sub> or later. Left-turners follow each other
+          by t<sub>f</sub>. When the green ends and oncoming traffic stops, up to n<sub>sn</sub> left-turners
+          that were waiting finish their turn ("sneakers"). In a shared lane, a waiting left-turner blocks
+          everyone behind it, just like a real driver would.</p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>N</th><td>Number of lanes in a lane group (or on an approach)</td><td>lanes</td></tr>
+          <tr><th>v<sub>L</sub>, v<sub>T</sub>, v<sub>R</sub></th><td>Left, through and right volumes of an approach</td><td>veh/h</td></tr>
+          <tr><th>v<sub>g</sub></th><td>Total volume of a lane group</td><td>veh/h</td></tr>
+          <tr><th>P<sub>L</sub>, P<sub>R</sub></th><td>Share of the lane group's vehicles that turn left / right</td><td>—</td></tr>
+          <tr><th>E<sub>R</sub></th><td>Through-car equivalent of a right turn: a right-turner uses as much green as 1.18 through cars (HCM)</td><td>—</td></tr>
+          <tr><th>E<sub>L</sub></th><td>Through-car equivalent of a permitted left turn in a shared lane</td><td>—</td></tr>
+          <tr><th>f<sub>RT</sub>, f<sub>LT</sub></th><td>Right- and left-turn adjustment factors: the share of s<sub>0</sub> left after turning vehicles slow the lane</td><td>—</td></tr>
+          <tr><th>f<sub>LU</sub></th><td>Lane utilization factor: drivers don't spread out perfectly, so the busiest lane carries more than 1/N (HCM default: 1 lane 1.000, 2 lanes 0.952, 3 lanes 0.908)</td><td>—</td></tr>
+          <tr><th>v<sub>max</sub></th><td>Volume in the busiest lane of a lane group</td><td>veh/h</td></tr>
+          <tr><th>v<sub>o</sub></th><td>Oncoming (opposing) flow a left-turner must yield to: the opposite approach's through + right volume</td><td>veh/h</td></tr>
+          <tr><th>s<sub>o</sub>, N<sub>o</sub></th><td>Saturation flow and number of through lanes of the oncoming traffic</td><td>veh/h, lanes</td></tr>
+          <tr><th>g<sub>s</sub></th><td>Part of the green while the oncoming queue is still discharging (no gaps for left-turners)</td><td>s</td></tr>
+          <tr><th>g − g<sub>s</sub></th><td>Unsaturated part of the green, when oncoming cars arrive at random and leave gaps</td><td>s</td></tr>
+          <tr><th>t<sub>c</sub></th><td>Critical gap: the shortest gap in oncoming traffic a left-turner accepts (4.5 s, HCM)</td><td>s</td></tr>
+          <tr><th>t<sub>f</sub></th><td>Follow-up time between left-turners using the same gap (2.5 s, HCM)</td><td>s</td></tr>
+          <tr><th>s<sub>p</sub></th><td>Rate at which left-turners can filter through gaps in oncoming traffic</td><td>veh/h</td></tr>
+          <tr><th>n<sub>sn</sub></th><td>Sneakers: left-turners per cycle that turn as the green ends (2)</td><td>veh/cycle</td></tr>
+          <tr><th>c<sub>L</sub></th><td>Capacity of permitted left turns</td><td>veh/h</td></tr>
         </tbody>
       </table>
     </section>
@@ -330,7 +439,7 @@
       <h2>The math: performance</h2>
 
       <div class="formula-block">
-        <h3>Capacity</h3>
+        <h3>Lane group capacity</h3>
         <p class="formula">c = s · g / C</p>
         <p class="plugged" id="fCapacity"></p>
       </div>
@@ -367,8 +476,8 @@
       </div>
 
       <div class="formula-block">
-        <h3>Intersection delay</h3>
-        <p class="formula">d<sub>I</sub> = Σ (d<sub>i</sub> · v<sub>i</sub>) / Σ v<sub>i</sub></p>
+        <h3>Approach and intersection delay</h3>
+        <p class="formula">d<sub>A</sub>, d<sub>I</sub> = Σ (d<sub>i</sub> · v<sub>i</sub>) / Σ v<sub>i</sub> &nbsp;(over lane groups)</p>
         <p class="plugged" id="fDI"></p>
       </div>
 
@@ -397,7 +506,8 @@
       <h3 class="vars-title">Variables</h3>
       <table class="vars">
         <tbody>
-          <tr><th>c</th><td>Capacity: the most vehicles per hour the approach can serve with this timing</td><td>veh/h</td></tr>
+          <tr><th>s</th><td>Adjusted saturation flow of a lane group (all its lanes, after the lane and turning factors)</td><td>veh/h</td></tr>
+          <tr><th>c</th><td>Capacity: the most vehicles per hour the lane group can serve with this timing</td><td>veh/h</td></tr>
           <tr><th>g/C</th><td>Green ratio: share of the cycle that is effective green</td><td>—</td></tr>
           <tr><th>X</th><td>Volume-to-capacity (v/c) ratio, also called degree of saturation</td><td>—</td></tr>
           <tr><th>d<sub>1</sub></th><td>Uniform delay: delay if vehicles arrived perfectly evenly</td><td>s/veh</td></tr>
@@ -409,7 +519,7 @@
           <tr><th>I</th><td>Upstream filtering factor (1.0 for an isolated intersection)</td><td>—</td></tr>
           <tr><th>d</th><td>Control delay: total delay caused by the signal</td><td>s/veh</td></tr>
           <tr><th>d̄</th><td>Average delay measured in the simulation</td><td>s/veh</td></tr>
-          <tr><th>d<sub>I</sub></th><td>Volume-weighted average delay for the whole intersection</td><td>s/veh</td></tr>
+          <tr><th>d<sub>A</sub>, d<sub>I</sub></th><td>Volume-weighted average delay of an approach / of the whole intersection</td><td>s/veh</td></tr>
         </tbody>
       </table>
     </section>
@@ -423,6 +533,7 @@
   <script src="js/signal.js"></script>
   <script src="js/traffic.js"></script>
   <script src="js/performance.js"></script>
+  <script src="js/lanes.js"></script>
   <script src="js/webster.js"></script>
   <script src="js/draw.js"></script>
   <script src="js/app.js"></script>

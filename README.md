@@ -13,9 +13,12 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 ## Features
 
 - Top-down animated intersection with a two-phase signal (green, yellow, all-red)
-- Poisson (random) vehicle arrivals per approach, in veh/h
+- 1–4 lanes per approach, left/through/right volumes, lane groups, and cars that turn along curved paths
+- Permitted left turns that wait for a gap in oncoming traffic, with sneakers at the end of green
+- HCM-style adjusted saturation flow per lane group: lane utilization and turning factors
+- Poisson (random) vehicle arrivals per movement, in veh/h
 - Queue discharge at a saturation flow rate, with start-up lost time and use of the yellow
-- Live performance per approach: queue, measured delay, HCM control delay, capacity, v/c, LOS A–F, cycle failures
+- Live performance per lane group: queue, measured delay, HCM control delay, capacity, v/c, LOS A–F, cycle failures
 - Webster's optimum cycle length and green split, explained step by step, with a before/after comparison
 - Every formula shown with your numbers plugged in and every variable defined
 - [Automated tests](tests/) that check the math against hand-calculated values
@@ -40,20 +43,21 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `about.html` | What the model covers, its assumptions and limitations, formulas, references |
 | `css/style.css` | All styling (responsive layout) |
 | `js/signal.js` | Signal timing: cycle length, which interval is showing at time t |
-| `js/traffic.js` | Traffic model: arrivals, queues, discharge, delay, cycle failures |
+| `js/traffic.js` | Traffic model: arrivals, lane choice, queues, discharge, gap acceptance, delay, cycle failures |
 | `js/performance.js` | HCM formulas: capacity, v/c, uniform and incremental delay, LOS |
+| `js/lanes.js` | Lane layout, lane groups, turning and lane-utilization factors, permitted left turns |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `webster`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `webster`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions
 
-One through lane per approach with no turns, a point queue, constant saturation headway,
-an isolated intersection with random arrivals, and no pedestrians. See the
+A fixed lane layout (L | T … | TR), permitted left turns only, a point queue, constant
+headways, an isolated intersection with random arrivals, and no pedestrians. See the
 [About page](about.html) for the full list and the limitations.
 
 ## References
