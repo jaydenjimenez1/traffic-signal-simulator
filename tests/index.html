@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tests · Traffic Signal Timing Simulator</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--radius); font-weight: 700; font-size: 1.05rem; margin-bottom: 16px; }
+    .summary.pass { background: #dcfce7; color: #166534; }
+    .summary.fail { background: #fee2e2; color: #991b1b; }
+    .summary .btn { margin-left: auto; font-weight: 500; font-size: 0.95rem; }
+    .suite { margin-bottom: 12px; }
+    .suite h2 { font-size: 1.05rem; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+    .mark { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; color: #fff; font-size: 0.8rem; flex: none; }
+    .mark.pass { background: #16a34a; } .mark.fail { background: #dc2626; }
+    .checks { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    .checks th, .checks td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+    .checks th { color: var(--muted); font-weight: 600; }
+    .checks td.val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .checks tr.fail td { background: #fef2f2; color: #991b1b; font-weight: 600; }
+    .error { white-space: pre-wrap; }
+    .intro p { margin: 0 0 8px; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>Automated tests</h1>
+        <p class="tagline">Every formula checked against hand-calculated values</p>
+      </div>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../">Simulator</a>
+        <a href="../about.html">About</a>
+        <a href="./" aria-current="page">Tests</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card intro" style="margin-bottom:16px">
+      <p>These tests load the same JavaScript files the simulator uses and compare their answers
+        with values calculated by hand. Each test's source code shows the hand calculation in a comment
+        (<code>tests/math.test.js</code>).</p>
+      <p>The tests run automatically when this page opens. A failing check is highlighted in red with
+        the expected and actual values.</p>
+    </section>
+
+    <div id="summary" class="summary">Running…</div>
+    <div id="results"></div>
+  </main>
+
+  <!-- The code under test: the same files index.html uses -->
+  <script src="../js/signal.js"></script>
+  <script src="../js/traffic.js"></script>
+  <script src="../js/performance.js"></script>
+  <script src="../js/webster.js"></script>
+  <!-- The tests -->
+  <script src="test-runner.js"></script>
+  <script src="math.test.js"></script>
+  <script>
+    function show(x) {
+      if (typeof x === 'number') return Number.isInteger(x) ? String(x) : x.toFixed(6).replace(/0+$/, '');
+      return String(x);
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    }
+
+    function render() {
+      const results = TestRunner.runAll();
+      const checks = results.reduce((n, r) => n + r.checks.length, 0);
+      const failedChecks = results.reduce((n, r) => n + r.checks.filter((c) => !c.pass).length + (r.error ? 1 : 0), 0);
+      const failedTests = results.filter((r) => !r.pass).length;
+
+      const summary = document.getElementById('summary');
+      summary.className = 'summary ' + (failedTests ? 'fail' : 'pass');
+      summary.innerHTML = (failedTests
+        ? `✗ ${failedTests} of ${results.length} tests failed (${failedChecks} failing checks)`
+        : `✓ All ${results.length} tests passed (${checks} checks)`) +
+        '<button class="btn" type="button" onclick="render()">Run again</button>';
+
+      document.getElementById('results').innerHTML = results.map((r) => `
+        <section class="card suite">
+          <h2><span class="mark ${r.pass ? 'pass' : 'fail'}">${r.pass ? '✓' : '✗'}</span>${escapeHtml(r.name)}</h2>
+          ${r.error ? `<p class="error">Crashed: ${escapeHtml(r.error.stack || r.error)}</p>` : ''}
+          <table class="checks">
+            <thead><tr><th>Check</th><th>Expected (hand calc)</th><th>Actual (code)</th></tr></thead>
+            <tbody>
+              ${r.checks.map((c) => `
+                <tr class="${c.pass ? '' : 'fail'}">
+                  <td>${c.pass ? '' : '✗ '}${escapeHtml(c.label)}</td>
+                  <td class="val">${escapeHtml(show(c.expected))}</td>
+                  <td class="val">${escapeHtml(show(c.actual))}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>`).join('');
+    }
+    render();
+  </script>
+</body>
+</html>
