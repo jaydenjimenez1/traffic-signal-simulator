@@ -261,3 +261,24 @@ a { color: var(--accent); }
 .math-ref .vars td:last-child { white-space: normal; width: auto; color: var(--text); }
 .symbols { font-size: 0.92rem; color: #374151; }
 .refs li { font-size: 0.92rem; }
+
+/* ===== Stage 7: lanes and lane groups ===== */
+.timing-table select {
+  font: inherit; font-size: 16px; padding: 6px 4px;
+  border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+}
+.demand-table th, .demand-table td { padding: 6px 3px; }
+.demand-table input { max-width: 5rem; padding: 6px 6px; }
+.lanes-label { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem !important; white-space: nowrap; }
+
+/* Performance cards: one per approach, a row per lane group */
+.perf-grid.groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .perf-grid.groups { grid-template-columns: minmax(0, 1fr); } }
+.group-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.group-table th, .group-table td { padding: 4px 5px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.group-table th:first-child, .group-table td:first-child { text-align: left; }
+.group-table thead th { color: var(--muted); font-weight: 600; border-top: none; font-size: 0.78rem; }
+.group-table tr.fail td { background: #fef2f2; }
+.lane-use { margin: 8px 0 0; font-size: 0.8rem; color: var(--muted); }
+.lane-use b { color: var(--text); }
+@media (max-width: 420px) { .group-table .opt { display: none; } .group-table { font-size: 0.8rem; } .group-table th, .group-table td { padding: 4px 2px; } }
