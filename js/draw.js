@@ -1,24 +1,38 @@
 /*
  * draw.js — paints the intersection on an HTML <canvas>.
  *
- * We draw in a pretend 600 x 600 "world". Whatever the real size of the
+ * We draw in a pretend 640 x 640 "world". Whatever the real size of the
  * canvas on screen (a laptop or a phone), we scale that world to fit, so
  * every number below is in world units, not screen pixels.
  *
  * Canvas coordinates: x grows to the right, y grows DOWN. North is the top.
  *
- * Trick used here: we only describe ONE approach (the North one) and then
- * rotate it 90°, 180° and 270° around the center to get East, South, West.
+ * Trick used here: we only describe ONE approach (as if it were the North
+ * one, with cars driving down the screen) and then rotate it 90°, 180° and
+ * 270° around the center to get East, South, West. Each approach is drawn
+ * "in its own frame".
+ *
+ * STAGE 7 GEOMETRY
+ * Every approach can have 1–4 lanes, so the roads have different widths.
+ * In each approach's own frame:
+ *   - its lanes are left of the center line (x < CENTER), lane 0 nearest
+ *     the center (that's the driver's LEFTMOST lane, because the driver
+ *     faces down the screen, so their left is +x);
+ *   - the lanes on the other side of the center line carry traffic AWAY,
+ *     as wide as the opposite approach;
+ *   - the crossing road's near half is as wide as the approach on the
+ *     driver's LEFT (for North: the East approach's lanes).
+ * After crossing the stop line, cars follow a path: straight on, or a
+ * smooth curve (a Bézier curve) into the leg they're turning onto.
  */
 const Draw = (function () {
-  const SIZE = 600;
+  const SIZE = 640;
   const CENTER = SIZE / 2;
-  const LANE = 36;                      // width of one lane
-  const ROAD_EDGE = CENTER - LANE;      // where the road starts (264)
+  const LANE = 30;                      // width of one lane
   const SIDEWALK = 10;
-  const CROSSWALK_W = 24;
+  const CROSSWALK_W = 22;
   const STOP_GAP = 6;                   // gap between crosswalk and the box
-  const STOP_Y = ROAD_EDGE - STOP_GAP - CROSSWALK_W - 8; // stop bar position
+  const STOP_BACK = 6;                  // gap between stop bar and crosswalk
 
   const COLORS = {
     grass: '#dfe7d6',
@@ -31,24 +45,31 @@ const Draw = (function () {
     red: '#ef4444',
     lampOff: '#33383d',
     headBody: '#16191c',
+    blinker: '#fbbf24',
   };
+
+  // Which approach is on the driver's left / right / opposite.
+  const LEFT_OF = { N: 'E', E: 'S', S: 'W', W: 'N' };
+  const RIGHT_OF = { N: 'W', W: 'S', S: 'E', E: 'N' };
+  const OPPOSITE = { N: 'S', S: 'N', E: 'W', W: 'E' };
 
   // ---------- Vehicles ----------
   // Drawing sizes are in world units and are NOT to scale with the lanes.
   // The model doesn't use them; they only affect the animation.
-  const CAR_LEN = 26;
-  const CAR_W = 17;
-  const CAR_SPACING = 34;   // front-to-front distance for stopped cars
+  const CAR_LEN = 24;
+  const CAR_W = 16;
+  const CAR_SPACING = 31;   // front-to-front distance for stopped cars
   const SPEED = 55;         // cruising speed, world units per second
   const ACCEL = 24;         // how quickly a car speeds up after crossing
-  const SPAWN_Y = -CAR_LEN - 10; // cars appear just off the top edge
-  // How long a car takes to drive from where it appears to the stop line.
+  // Longest drive from where a car appears (just off the edge) to its stop
+  // line: when the crossing road has only one lane on the near side.
+  const MAX_STOP_Y = CENTER - LANE - STOP_GAP - CROSSWALK_W - STOP_BACK;
   // The model creates vehicles this many seconds before they arrive.
-  const TRAVEL_TIME = (STOP_Y - SPAWN_Y) / SPEED;
+  const TRAVEL_TIME = (MAX_STOP_Y + CAR_LEN + 10) / SPEED;
   const CAR_COLORS = ['#3b82f6', '#f97316', '#e5e7eb', '#8b5cf6', '#14b8a6', '#64748b', '#ec4899', '#0ea5e9'];
 
   // On-screen state for each vehicle, keyed by vehicle id:
-  // { pos: y of its front bumper (in the "North" frame), speed }
+  // { pos: distance of its front bumper past the stop line (negative = before it), speed }
   const visuals = new Map();
 
   // How far to rotate the "North" drawing to get each approach.
@@ -83,73 +104,238 @@ const Draw = (function () {
     ctx.closePath();
   }
 
+  // ---------- Geometry for the current lane counts ----------
+  /*
+   * geometry(sim): lane counts n[A] and, for each approach, its measurements
+   * in its own frame: stop line, box edges, lane centers, and the path for
+   * every (lane, movement). Rebuilt only when the lane counts change.
+   */
+  let geoCache = null;
+  function geometry(sim) {
+    const n = {};
+    for (const ap of sim.approaches) n[ap.approach.id] = ap.lanes.length;
+    const key = `${n.N}${n.E}${n.S}${n.W}`;
+    if (geoCache && geoCache.key === key) return geoCache;
+
+    const pocket = (id) => (n[id] >= 2 ? 1 : 0); // 1 if that approach has a left-turn lane
+    const legs = {};
+    for (const ap of sim.approaches) {
+      const A = ap.approach.id;
+      const boxTop = CENTER - n[LEFT_OF[A]] * LANE;      // near edge of the crossing road
+      const boxBottom = CENTER + n[RIGHT_OF[A]] * LANE;  // far edge
+      const boxLeft = CENTER - n[A] * LANE;              // driver's right side of the box
+      const boxRight = CENTER + n[OPPOSITE[A]] * LANE;   // driver's left side of the box
+      const crosswalkTop = boxTop - STOP_GAP - CROSSWALK_W;
+      const stopY = crosswalkTop - STOP_BACK;
+      const laneX = (i) => CENTER - (i + 0.5) * LANE;
+
+      const paths = ap.lanes.map((lane) => {
+        const p = {};
+        const x0 = laneX(lane.index);
+        for (const move of lane.moves) {
+          if (move === 'T') {
+            p.T = buildPath([[x0, stopY], [x0, SIZE + 60]]);
+          } else if (move === 'R') {
+            // Into the outermost lane leaving to the driver's right.
+            const yExit = CENTER - (n[LEFT_OF[A]] - 0.5) * LANE;
+            p.R = buildPath(curve([x0, stopY], [boxLeft - 12, yExit], 'R').concat([[-60, yExit]]));
+          } else {
+            // Into the innermost lane leaving to the driver's left
+            // (past the painted median if that road has a left-turn lane).
+            const yExit = CENTER + (pocket(RIGHT_OF[A]) + 0.5) * LANE;
+            p.L = buildPath(curve([x0, stopY], [boxRight + 12, yExit], 'L').concat([[SIZE + 60, yExit]]));
+          }
+        }
+        return p;
+      });
+      legs[A] = { boxTop, boxBottom, boxLeft, boxRight, crosswalkTop, stopY, laneX, paths, nIn: n[A], nOut: n[OPPOSITE[A]], medianOut: pocket(OPPOSITE[A]) };
+    }
+    geoCache = { key, n, legs };
+    return geoCache;
+  }
+
+  /*
+   * A quarter-turn as a cubic Bézier curve from `start` (heading down, +y)
+   * to `end` (heading −x for a right turn, +x for a left turn). The two
+   * middle "control points" sit along those headings, which makes a smooth
+   * curve that leaves and arrives in the right direction. 0.55 makes it
+   * close to a circular arc.
+   */
+  function curve(start, end, turn) {
+    const [x0, y0] = start, [x3, y3] = end;
+    const k = 0.55;
+    const c1 = [x0, y0 + k * (y3 - y0)];
+    const c2 = [x3 + (turn === 'R' ? 1 : -1) * k * Math.abs(x3 - x0), y3];
+    const pts = [];
+    const STEPS = 24;
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS, u = 1 - t;
+      pts.push([
+        u * u * u * x0 + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * x3,
+        u * u * u * y0 + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * y3,
+      ]);
+    }
+    return pts;
+  }
+
+  // A path is a list of points plus the distance along the path to each one.
+  function buildPath(points) {
+    const dist = [0];
+    for (let i = 1; i < points.length; i++) {
+      const dx = points[i][0] - points[i - 1][0], dy = points[i][1] - points[i - 1][1];
+      dist.push(dist[i - 1] + Math.hypot(dx, dy));
+    }
+    return { points, dist, length: dist[dist.length - 1] };
+  }
+
+  // Where is a car that is `s` units past the stop line, and which way is it facing?
+  // Before the stop line (s ≤ 0) it's in its lane, heading down.
+  function pointAlong(path, s) {
+    const pts = path.points;
+    if (s <= 0) return { x: pts[0][0], y: pts[0][1] + s, dx: 0, dy: 1 };
+    let i = 1;
+    while (i < pts.length - 1 && path.dist[i] < s) i++;
+    const segLen = path.dist[i] - path.dist[i - 1];
+    const f = Math.min(1, (s - path.dist[i - 1]) / segLen);
+    const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+    return { x: pts[i - 1][0] + f * dx, y: pts[i - 1][1] + f * dy, dx, dy };
+  }
+
   // ---------- Background: grass, sidewalks, roads ----------
-  function drawGround(ctx) {
+  function drawGround(ctx, geo) {
+    const { n } = geo;
     ctx.fillStyle = COLORS.grass;
     ctx.fillRect(0, 0, SIZE, SIZE);
 
-    const roadWidth = 2 * LANE;
+    // N–S road: west half carries southbound (N's lanes), east half northbound (S's).
+    const nsLeft = CENTER - n.N * LANE, nsWidth = (n.N + n.S) * LANE;
+    // E–W road: north half carries westbound (E's lanes), south half eastbound (W's).
+    const ewTop = CENTER - n.E * LANE, ewHeight = (n.E + n.W) * LANE;
+
     ctx.fillStyle = COLORS.sidewalk;
-    ctx.fillRect(ROAD_EDGE - SIDEWALK, 0, roadWidth + 2 * SIDEWALK, SIZE);
-    ctx.fillRect(0, ROAD_EDGE - SIDEWALK, SIZE, roadWidth + 2 * SIDEWALK);
+    ctx.fillRect(nsLeft - SIDEWALK, 0, nsWidth + 2 * SIDEWALK, SIZE);
+    ctx.fillRect(0, ewTop - SIDEWALK, SIZE, ewHeight + 2 * SIDEWALK);
 
     ctx.fillStyle = COLORS.road;
-    ctx.fillRect(ROAD_EDGE, 0, roadWidth, SIZE);
-    ctx.fillRect(0, ROAD_EDGE, SIZE, roadWidth);
+    ctx.fillRect(nsLeft, 0, nsWidth, SIZE);
+    ctx.fillRect(0, ewTop, SIZE, ewHeight);
   }
 
-  // A white lane arrow. Points down (toward the intersection) by default.
-  function drawArrow(ctx, x, y, pointsUp) {
+  // A white lane arrow showing which movements a lane allows.
+  // Drawn pointing down (toward the intersection); the driver's left is +x.
+  function drawLaneArrow(ctx, x, y, moves) {
     ctx.save();
     ctx.translate(x, y);
-    if (pointsUp) ctx.rotate(Math.PI);
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.fillRect(-3, -26, 6, 26);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'butt';
+    const head = (hx, hy, angle) => {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(0, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+    // Shaft
+    const shaftEnd = moves.includes('T') ? 14 : 2;
     ctx.beginPath();
-    ctx.moveTo(-10, 0);
-    ctx.lineTo(10, 0);
-    ctx.lineTo(0, 16);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(0, shaftEnd);
+    ctx.stroke();
+    if (moves.includes('T')) head(0, 14, 0);
+    // Turn branches curve off the shaft
+    for (const m of moves) {
+      if (m === 'T') continue;
+      const side = m === 'L' ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.quadraticCurveTo(0, 2, side * 8, 2);
+      ctx.stroke();
+      head(side * 8, 2, -side * Math.PI / 2);
+    }
     ctx.restore();
   }
 
-  // ---------- Markings for one leg, drawn as if it were the North leg ----------
-  // In the North leg, southbound cars use the left lane (x < CENTER), because
-  // in the US we drive on the right: a driver heading south has west on their right.
-  function drawLeg(ctx, indication) {
+  // Dashed or solid line along the lane direction.
+  function laneLine(ctx, x, y0, y1, dashed) {
+    ctx.save();
+    ctx.strokeStyle = COLORS.marking;
+    ctx.lineWidth = 2;
+    if (dashed) ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x, y1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- Markings for one leg, drawn in its own frame ----------
+  function drawLeg(ctx, leg, lanes, indication) {
+    const { nIn, nOut, medianOut, crosswalkTop, stopY } = leg;
+    const solidFrom = stopY - 90; // lane lines turn solid near the stop bar
+
     // Double yellow center line
     ctx.fillStyle = COLORS.centerLine;
-    ctx.fillRect(CENTER - 4, 0, 2.5, STOP_Y);
-    ctx.fillRect(CENTER + 1.5, 0, 2.5, STOP_Y);
+    ctx.fillRect(CENTER - 4, 0, 2.5, crosswalkTop);
+    ctx.fillRect(CENTER + 1.5, 0, 2.5, crosswalkTop);
+
+    // Lane lines between the approach's lanes
+    for (let i = 0; i < nIn - 1; i++) {
+      const x = CENTER - (i + 1) * LANE;
+      laneLine(ctx, x, 0, solidFrom, true);
+      laneLine(ctx, x, solidFrom, stopY, false);
+    }
+
+    // Departing side: lane lines, and a painted median opposite a left-turn lane
+    for (let j = medianOut + 1; j < nOut; j++) laneLine(ctx, CENTER + j * LANE, 0, crosswalkTop, true);
+    if (medianOut) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(CENTER + 4, 0, LANE - 4, crosswalkTop);
+      ctx.clip();
+      ctx.strokeStyle = COLORS.centerLine;
+      ctx.lineWidth = 2;
+      for (let y = -LANE; y < crosswalkTop; y += 18) {
+        ctx.beginPath();
+        ctx.moveTo(CENTER + 4, y + LANE);
+        ctx.lineTo(CENTER + LANE, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = COLORS.centerLine;
+      ctx.fillRect(CENTER + LANE - 2.5, 0, 2.5, crosswalkTop);
+    }
 
     // Crosswalk: bars running parallel to traffic ("continental" style)
     ctx.fillStyle = COLORS.marking;
-    const cwTop = ROAD_EDGE - STOP_GAP - CROSSWALK_W;
-    for (let x = ROAD_EDGE + 5; x < ROAD_EDGE + 2 * LANE - 5; x += 11) {
-      ctx.fillRect(x, cwTop, 6, CROSSWALK_W);
-    }
+    const left = CENTER - nIn * LANE, right = CENTER + nOut * LANE;
+    for (let x = left + 5; x < right - 5; x += 11) ctx.fillRect(x, crosswalkTop, 6, CROSSWALK_W);
 
-    // Lane arrows: approach lane points in, departure lane points out
-    drawArrow(ctx, CENTER - LANE / 2, 120, false);
-    drawArrow(ctx, CENTER + LANE / 2, 140, true);
+    // Lane-use arrows
+    for (const lane of lanes) drawLaneArrow(ctx, leg.laneX(lane.index), stopY - 34, lane.moves);
 
     // Stop bar, tinted with the signal color so you can see the
     // indication at a glance. (Real stop bars are always white.)
     ctx.fillStyle = COLORS[indication];
-    ctx.fillRect(ROAD_EDGE, STOP_Y, LANE, 6);
+    ctx.fillRect(left, stopY, nIn * LANE, 5);
   }
 
   // ---------- A three-lamp signal head, always drawn upright ----------
   function drawSignalHead(ctx, cx, cy, indication) {
     ctx.fillStyle = COLORS.headBody;
-    roundedRect(ctx, cx - 11, cy - 28, 22, 56, 6);
+    roundedRect(ctx, cx - 10, cy - 26, 20, 52, 6);
     ctx.fill();
 
     const lamps = [
-      { color: 'red', dy: -17 },
+      { color: 'red', dy: -16 },
       { color: 'yellow', dy: 0 },
-      { color: 'green', dy: 17 },
+      { color: 'green', dy: 16 },
     ];
     for (const lamp of lamps) {
       const lit = lamp.color === indication;
@@ -160,13 +346,13 @@ const Draw = (function () {
       }
       ctx.fillStyle = lit ? COLORS[lamp.color] : COLORS.lampOff;
       ctx.beginPath();
-      ctx.arc(cx, cy + lamp.dy, 7, 0, Math.PI * 2);
+      ctx.arc(cx, cy + lamp.dy, 6.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
 
-  // A small round badge with the approach letter, at the far end of the lane.
+  // A small round badge with the approach letter, at the far end of the lanes.
   function drawBadge(ctx, x, y, text) {
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.beginPath();
@@ -187,36 +373,38 @@ const Draw = (function () {
    * aims for whichever is closer:
    *   - where it would be if nothing were in its way (it reaches the stop
    *     line exactly at its model arrival time), or
-   *   - its slot in the line of waiting cars.
-   * After crossing, it speeds up and drives off.
+   *   - its slot in the line of waiting cars in its own lane.
+   * After crossing, it speeds up and drives along its path.
    */
   function updateVehicles(sim, dt) {
     if (dt <= 0) return; // paused
     const stillExists = new Set();
 
     for (const ap of sim.approaches) {
-      let carsAhead = 0; // cars ahead that haven't crossed yet
-      for (const v of ap.vehicles) {
-        stillExists.add(v.id);
-        let vis = visuals.get(v.id);
+      for (const lane of ap.lanes) {
+        let carsAhead = 0; // cars ahead in this lane that haven't crossed yet
+        for (const v of lane.vehicles) {
+          stillExists.add(v.id);
+          let vis = visuals.get(v.id);
 
-        if (v.depart === null) {
-          const freePos = STOP_Y - (v.arrive - sim.time) * SPEED;
-          const slotPos = STOP_Y - carsAhead * CAR_SPACING;
-          const target = Math.min(freePos, slotPos);
-          carsAhead++;
-          if (!vis) {
-            visuals.set(v.id, { pos: target, speed: SPEED });
-            continue;
+          if (v.depart === null) {
+            const freePos = -(v.arrive - sim.time) * SPEED;
+            const slotPos = -carsAhead * CAR_SPACING;
+            const target = Math.min(freePos, slotPos);
+            carsAhead++;
+            if (!vis) {
+              visuals.set(v.id, { pos: target, speed: SPEED });
+              continue;
+            }
+            // Move toward the target, no faster than cruising speed, never backward.
+            const newPos = Math.max(vis.pos, Math.min(target, vis.pos + SPEED * dt));
+            vis.speed = (newPos - vis.pos) / dt;
+            vis.pos = newPos;
+          } else {
+            if (!vis) { vis = { pos: 0, speed: SPEED }; visuals.set(v.id, vis); }
+            vis.speed = Math.min(SPEED, vis.speed + ACCEL * dt);
+            vis.pos += vis.speed * dt;
           }
-          // Move toward the target, no faster than cruising speed, never backward.
-          const newPos = Math.max(vis.pos, Math.min(target, vis.pos + SPEED * dt));
-          vis.speed = (newPos - vis.pos) / dt;
-          vis.pos = newPos;
-        } else {
-          if (!vis) { vis = { pos: STOP_Y, speed: SPEED }; visuals.set(v.id, vis); }
-          vis.speed = Math.min(SPEED, vis.speed + ACCEL * dt);
-          vis.pos += vis.speed * dt;
         }
       }
     }
@@ -228,29 +416,50 @@ const Draw = (function () {
     visuals.clear();
   }
 
-  // Draw one car, in the North frame, travelling down (south).
-  function drawCar(ctx, frontY, color) {
-    const x = CENTER - LANE / 2 - CAR_W / 2;
+  // Draw one car with its front bumper at (0, 0), pointing +y.
+  function drawCar(ctx, color, blink) {
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; // shadow
-    roundedRect(ctx, x + 1.5, frontY - CAR_LEN + 2, CAR_W, CAR_LEN, 4);
+    roundedRect(ctx, -CAR_W / 2 + 1.5, -CAR_LEN + 2, CAR_W, CAR_LEN, 4);
     ctx.fill();
     ctx.fillStyle = color;
-    roundedRect(ctx, x, frontY - CAR_LEN, CAR_W, CAR_LEN, 4);
+    roundedRect(ctx, -CAR_W / 2, -CAR_LEN, CAR_W, CAR_LEN, 4);
     ctx.fill();
     ctx.fillStyle = 'rgba(15,23,42,0.75)'; // windshield (front) and rear window
-    ctx.fillRect(x + 2.5, frontY - 9, CAR_W - 5, 5);
-    ctx.fillRect(x + 3, frontY - CAR_LEN + 3, CAR_W - 6, 3);
+    ctx.fillRect(-CAR_W / 2 + 2.5, -9, CAR_W - 5, 5);
+    ctx.fillRect(-CAR_W / 2 + 3, -CAR_LEN + 3, CAR_W - 6, 3);
+    // Turn signal: front and rear corner on the turning side (+x is the driver's left)
+    if (blink) {
+      ctx.fillStyle = COLORS.blinker;
+      const x = blink === 'L' ? CAR_W / 2 - 3 : -CAR_W / 2;
+      ctx.fillRect(x, -3, 3, 3);
+      ctx.fillRect(x, -CAR_LEN, 3, 3);
+    }
   }
 
-  function drawVehicles(ctx, sim) {
+  function drawVehicles(ctx, sim, geo) {
+    const blinkOn = Math.floor(sim.time * 2.5) % 2 === 0;
     for (const ap of sim.approaches) {
-      inRotatedFrame(ctx, ANGLE[ap.approach.id], () => {
-        for (const v of ap.vehicles) {
+      const A = ap.approach.id;
+      const leg = geo.legs[A];
+      const angle = ANGLE[A];
+      for (const lane of ap.lanes) {
+        const paths = leg.paths[lane.index];
+        for (const v of lane.vehicles) {
           const vis = visuals.get(v.id);
-          if (!vis || vis.pos < -2 || vis.pos - CAR_LEN > SIZE) continue; // off screen
-          drawCar(ctx, vis.pos, CAR_COLORS[v.id % CAR_COLORS.length]);
+          if (!vis) continue;
+          const path = paths[v.move];
+          const pt = pointAlong(path, vis.pos);
+          // Past the end of its path: it has driven off the screen.
+          if (vis.pos > path.length || pt.y < -CAR_LEN - 2) continue;
+          const world = rotatePoint(pt.x, pt.y, angle);
+          ctx.save();
+          ctx.translate(world.x, world.y);
+          ctx.rotate(Math.atan2(pt.dy, pt.dx) - Math.PI / 2 + angle);
+          const turning = v.move !== 'T' && blinkOn ? v.move : null;
+          drawCar(ctx, CAR_COLORS[v.id % CAR_COLORS.length], turning);
+          ctx.restore();
         }
-      });
+      }
     }
   }
 
@@ -275,50 +484,52 @@ const Draw = (function () {
     const phase = phases[state.phaseIndex];
 
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    roundedRect(ctx, 12, SIZE - 74, 214, 62, 10);
+    roundedRect(ctx, 10, SIZE - 70, 176, 60, 10);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(`Phase ${state.phaseIndex + 1} · ${phase.label}`, 26, SIZE - 50);
+    ctx.fillText(`Phase ${state.phaseIndex + 1} · ${phase.label}`, 22, SIZE - 47);
 
     ctx.fillStyle = COLORS[colorKey];
     ctx.beginPath();
-    ctx.arc(32, SIZE - 30, 6, 0, Math.PI * 2);
+    ctx.arc(28, SIZE - 27, 6, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#111827';
     ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText(`${names[state.interval]}  ${state.remaining.toFixed(1)} s`, 46, SIZE - 24);
+    ctx.fillText(`${names[state.interval]}  ${state.remaining.toFixed(1)} s`, 42, SIZE - 21);
   }
 
   // ---------- Draw one complete frame ----------
   function render(ctx, scale, phases, state, sim) {
+    const geo = geometry(sim);
     ctx.setTransform(scale, 0, 0, scale, 0, 0); // world units -> screen pixels
-    drawGround(ctx);
+    drawGround(ctx, geo);
 
-    for (const approach of Signal.APPROACHES) {
-      const indication = Signal.indicationFor(approach, state);
-      inRotatedFrame(ctx, ANGLE[approach.id], () => drawLeg(ctx, indication));
+    for (const ap of sim.approaches) {
+      const indication = Signal.indicationFor(ap.approach, state);
+      inRotatedFrame(ctx, ANGLE[ap.approach.id], () => drawLeg(ctx, geo.legs[ap.approach.id], ap.lanes, indication));
     }
 
-    drawVehicles(ctx, sim); // after the markings, so cars sit on top of them
+    drawVehicles(ctx, sim, geo); // after the markings, so cars sit on top of them
 
     for (const ap of sim.approaches) {
       const approach = ap.approach;
+      const leg = geo.legs[approach.id];
       const indication = Signal.indicationFor(approach, state);
       const angle = ANGLE[approach.id];
 
       // Signal head sits on the driver's right, just before the stop bar.
-      const head = rotatePoint(ROAD_EDGE - 34, STOP_Y - 30, angle);
+      const head = rotatePoint(leg.boxLeft - 26, leg.stopY - 30, angle);
       drawSignalHead(ctx, head.x, head.y, indication);
 
-      const badge = rotatePoint(CENTER - LANE / 2, 26, angle);
+      const badge = rotatePoint(CENTER - (leg.nIn * LANE) / 2, 22, angle);
       drawBadge(ctx, badge.x, badge.y, approach.id);
 
-      const label = rotatePoint(ROAD_EDGE - 50, 60, angle);
+      const label = rotatePoint(leg.boxLeft - 52, 64, angle);
       drawQueueLabel(ctx, label.x, label.y, Traffic.queueLength(ap, sim.time));
     }
 

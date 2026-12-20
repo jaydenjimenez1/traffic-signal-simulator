@@ -12,6 +12,12 @@
  * the phases in proportion to their critical flow ratios, which gives every
  * critical approach about the same v/c ratio.
  *
+ * Stage 7: flow ratios are worked out per LANE GROUP (y = v / s with the
+ * adjusted saturation flow s), and the critical one in each phase is the
+ * lane group with the highest y. A permitted left's s depends on the timing
+ * itself (how much of the green is free of oncoming queues), so its y is
+ * based on the timing you have now.
+ *
  * Only the GREEN times are changed. Yellow and all-red come from approach
  * speed and intersection width (a safety calculation), not from traffic volume.
  */
@@ -57,18 +63,27 @@ const Webster = (function () {
    */
   function suggest(settings, options = {}) {
     const opt = { ...DEFAULT_OPTIONS, ...options };
-    const { phases, volumes, satFlow, startupLost, yellowUsed } = settings;
+    const { phases, startupLost, yellowUsed } = settings;
     const notes = [];
 
-    // Step 1: flow ratio of every approach; the largest in each phase is critical.
-    const approaches = Signal.APPROACHES.map((a) => ({
-      id: a.id,
-      phaseIndex: a.phaseIndex,
-      volume: volumes[a.id],
-      y: flowRatio(volumes[a.id], satFlow),
-    }));
+    // Step 1: flow ratio of every lane group, y = v / s, using the adjusted
+    // saturation flow s from lanes.js. The largest y in each phase is critical.
+    const groups = [];
+    for (const ap of Lanes.analyzeIntersection(settings).approaches) {
+      for (const g of ap.groups) {
+        groups.push({
+          id: `${ap.id} ${g.id}`,
+          approachId: ap.id,
+          groupId: g.id,
+          phaseIndex: ap.approach.phaseIndex,
+          volume: g.v,
+          satFlow: g.s,
+          y: flowRatio(g.v, g.s),
+        });
+      }
+    }
     const critical = phases.map((_, i) => {
-      const inPhase = approaches.filter((a) => a.phaseIndex === i);
+      const inPhase = groups.filter((a) => a.phaseIndex === i);
       return inPhase.reduce((best, a) => (a.y > best.y ? a : best), inPhase[0]);
     });
 
@@ -113,7 +128,7 @@ const Webster = (function () {
     const Xc = (Y * finalCycle) / (finalCycle - L);
 
     return {
-      approaches, critical, Y, lostTimes, L, rawCycle, cycle,
+      groups, critical, Y, lostTimes, L, rawCycle, cycle,
       effectiveGreens, greens, finalPhases, finalCycle, Xc, notes,
     };
   }

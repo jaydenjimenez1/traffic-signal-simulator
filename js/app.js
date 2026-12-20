@@ -9,8 +9,14 @@
       { label: 'N–S', green: 30, yellow: 4, allRed: 2 },
       { label: 'E–W', green: 25, yellow: 4, allRed: 2 },
     ],
-    volumes: { N: 500, S: 450, E: 300, W: 350 }, // veh/h
-    satFlow: 1900,      // s, veh/h/lane
+    // Lanes per approach and volumes per movement, veh/h (Stage 7)
+    demand: {
+      N: { lanes: 3, L: 100, T: 450, R: 80 },
+      S: { lanes: 3, L: 80, T: 420, R: 70 },
+      E: { lanes: 2, L: 60, T: 250, R: 50 },
+      W: { lanes: 1, L: 40, T: 280, R: 50 },
+    },
+    satFlow: 1900,      // base saturation flow s0, veh/h/lane
     startupLost: 2,     // l1, s
     yellowUsed: 2,      // e, s
     lookahead: Draw.TRAVEL_TIME,
@@ -73,8 +79,8 @@
     if (input.dataset.phase !== undefined) {
       settings.phases[Number(input.dataset.phase)][input.dataset.field] = value;
     } else if (input.dataset.approach !== undefined) {
-      settings.volumes[input.dataset.approach] = value;
-      Traffic.volumeChanged(state.sim, input.dataset.approach);
+      settings.demand[input.dataset.approach][input.dataset.move] = value;
+      Traffic.volumeChanged(state.sim, input.dataset.approach, input.dataset.move);
     } else if (input.dataset.setting !== undefined) {
       settings[input.dataset.setting] = value;
     }
@@ -85,6 +91,8 @@
   // Everything that must refresh when the settings change.
   function settingsChanged() {
     Traffic.resetStats(state.sim); // stats should describe the new settings only
+    analysis = Lanes.analyzeIntersection(settings);
+    renderLayoutLabels();
     renderDiagram();
     renderFormulas();
     renderPerformance();
@@ -95,13 +103,34 @@
       const names = { green: 'Green', yellow: 'Yellow', allRed: 'All-red' };
       return `${names[input.dataset.field]} time`;
     }
-    if (input.dataset.approach) return `${input.dataset.approach} volume`;
-    const names = { satFlow: 'Saturation flow', startupLost: 'Start-up lost time', yellowUsed: 'Yellow used' };
+    if (input.dataset.approach) return `${input.dataset.approach} ${Lanes.MOVE_NAMES[input.dataset.move].toLowerCase()} volume`;
+    const names = { satFlow: 'Base saturation flow', startupLost: 'Start-up lost time', yellowUsed: 'Yellow used' };
     return names[input.dataset.setting];
   }
 
   document.querySelectorAll('main input[type="number"]')
     .forEach((input) => input.addEventListener('input', onNumberInput));
+
+  // ---------- Lane counts ----------
+  // Changing the lanes changes the road itself, so the simulation restarts.
+  document.querySelectorAll('select[data-lanes]').forEach((select) => {
+    select.addEventListener('change', () => {
+      settings.demand[select.dataset.lanes].lanes = Number(select.value);
+      restartSimulation();
+      settingsChanged();
+      markSuggestionStale();
+    });
+  });
+
+  function restartSimulation() {
+    state.t = 0;
+    state.sim = Traffic.createSimulation(settings);
+    Draw.clearVehicles();
+  }
+
+  function renderLayoutLabels() {
+    for (const a of Signal.APPROACHES) el('layout' + a.id).textContent = Lanes.layoutLabel(settings.demand[a.id].lanes);
+  }
 
   // ---------- Playback buttons ----------
   playPauseBtn.addEventListener('click', () => {
@@ -109,9 +138,7 @@
     playPauseBtn.textContent = state.running ? 'Pause' : 'Play';
   });
   resetBtn.addEventListener('click', () => {
-    state.t = 0;
-    state.sim = Traffic.createSimulation(settings);
-    Draw.clearVehicles();
+    restartSimulation();
     renderPerformance();
   });
   speedSelect.addEventListener('change', () => { state.speed = Number(speedSelect.value); });
@@ -177,29 +204,32 @@
       .join('<br>');
     el('fCycles').innerHTML = `N<sub>c</sub> = 3600 / ${fmt(C)} = <b>${(3600 / C).toFixed(1)} cycles/h</b>`;
 
-    // Part 2: arrivals and discharge
+    // Part 2: arrivals and discharge (per movement)
     const ids = Signal.APPROACHES.map((a) => a.id);
-    const v = settings.volumes;
+    const dm = settings.demand;
+    const total = (id) => dm[id].L + dm[id].T + dm[id].R;
     el('fLambda').innerHTML = ids
-      .map((id) => `${id}: λ = ${fmt(v[id])} / 3600 = <b>${(v[id] / 3600).toFixed(3)} veh/s</b>`)
+      .map((id) => `${id}: ` + Lanes.MOVES.map((m) => `λ<sub>${m}</sub> = ${fmt(dm[id][m])}/3600 = <b>${(dm[id][m] / 3600).toFixed(3)}</b>`).join(', ') + ' veh/s')
       .join('<br>');
     el('fGap').innerHTML = ids
-      .map((id) => `${id}: mean gap = 3600 / ${fmt(v[id])} = <b>${v[id] > 0 ? (3600 / v[id]).toFixed(1) + ' s' : '∞ (no traffic)'}</b>`)
+      .map((id) => `${id}: ` + Lanes.MOVES.map((m) => `${m} <b>${dm[id][m] > 0 ? (3600 / dm[id][m]).toFixed(1) + ' s' : '∞'}</b>`).join(' · '))
       .join('<br>');
 
-    // Poisson example on the North approach over a 10-second window
-    const lt = (v.N / 3600) * 10;
+    // Poisson example on the North through movement over a 10-second window
+    const lt = (dm.N.T / 3600) * 10;
     const poisson = (n) => (Math.pow(lt, n) * Math.exp(-lt)) / factorial(n);
     el('fPoisson').innerHTML =
-      `Example, N approach, t = 10 s: λt = ${lt.toFixed(2)}<br>` +
+      `Example, N through, t = 10 s: λt = ${lt.toFixed(2)}<br>` +
       [0, 1, 2, 3].map((n) => `P(${n}) = <b>${poisson(n).toFixed(3)}</b>`).join(' · ');
 
     el('fArrCycle').innerHTML = ids
-      .map((id) => `${id}: n<sub>a</sub> = ${fmt(v[id])} × ${fmt(C)} / 3600 = <b>${(v[id] * C / 3600).toFixed(1)} veh</b>`)
+      .map((id) => `${id}: n<sub>a</sub> = ${fmt(total(id))} × ${fmt(C)} / 3600 = <b>${(total(id) * C / 3600).toFixed(1)} veh</b>`)
       .join('<br>');
 
     const h = Traffic.saturationHeadway(settings.satFlow);
-    el('fHeadway').innerHTML = `h = 3600 / ${fmt(settings.satFlow)} = <b>${h.toFixed(2)} s/veh</b>`;
+    el('fHeadway').innerHTML = `h = 3600 / ${fmt(settings.satFlow)} = <b>${h.toFixed(2)} s</b><br>` +
+      `h<sub>R</sub> = ${Lanes.E_R} × ${h.toFixed(2)} = <b>${(Lanes.E_R * h).toFixed(2)} s</b><br>` +
+      `h<sub>L</sub> = t<sub>f</sub> = <b>${fmt(Lanes.FOLLOW_UP)} s</b> (permitted left)`;
 
     el('fEffGreen').innerHTML = p.map((ph, i) => {
       const e = Traffic.yellowUsed(ph, settings);
@@ -216,36 +246,80 @@
       `Example, 5th vehicle in line:<br>t<sub>5</sub> = t<sub>G</sub> + ${fmt(settings.startupLost)} + 4 × ${h.toFixed(2)} = ` +
       `<b>t<sub>G</sub> + ${(settings.startupLost + 4 * h).toFixed(1)} s</b>`;
 
+    renderLaneFormulas();
     renderPerformanceFormulas();
   }
 
-  // ---------- Part 3 formulas: capacity, v/c, delay ----------
-  // HCM analysis for one approach, using the current settings.
-  function hcmFor(approach) {
-    const phase = settings.phases[approach.phaseIndex];
-    return Performance.analyzeApproach({
-      volume: settings.volumes[approach.id],
-      satFlow: settings.satFlow,
-      effectiveGreen: Traffic.effectiveGreen(phase, settings),
-      cycleLength: Signal.cycleLength(settings.phases),
-    });
+  // ---------- Stage 7 formulas: lanes, turns and lane groups ----------
+  let analysis = Lanes.analyzeIntersection(settings);
+  const groupName = (ap, g) => `${ap.id} ${g.id}`;
+
+  function renderLaneFormulas() {
+    const s0 = settings.satFlow;
+    const lines = { layout: [], shares: [], rt: [], lu: [], opp: [], gs: [], sp: [], cl: [], shared: [], sat: [] };
+    for (const ap of analysis.approaches) {
+      const d = settings.demand[ap.id];
+      const C = ap.C, g = ap.g, L = ap.left, o = ap.opp;
+      lines.layout.push(`${ap.id}: ${d.lanes} lane${d.lanes > 1 ? 's' : ''} = ${Lanes.layoutLabel(d.lanes)} → groups <b>${ap.groups.map((x) => `${x.id} (${x.lanes.length})`).join(', ')}</b>`);
+      for (const grp of ap.groups) {
+        const f = grp.factors;
+        const name = groupName(ap, grp);
+        if (grp.id === 'TR') {
+          lines.shares.push(`${name}: P<sub>R</sub> = ${fmt(d.R)} / ${fmt(grp.v)} = <b>${f.P_R.toFixed(3)}</b>`);
+          lines.rt.push(`${name}: 1 / (1 + ${f.P_R.toFixed(3)} × ${(Lanes.E_R - 1).toFixed(2)}) = <b>${f.f_RT.toFixed(3)}</b>`);
+          lines.lu.push(`${name}: N = ${f.N} → HCM default <b>${f.f_LU.toFixed(3)}</b>`);
+          lines.sat.push(`${name}: ${fmt(s0)} × ${f.N} × ${f.f_LU.toFixed(3)} × ${f.f_RT.toFixed(3)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
+        } else if (grp.id === 'LTR') {
+          lines.shares.push(`${name}: P<sub>L</sub> = ${fmt(d.L)} / ${fmt(grp.v)} = <b>${f.P_L.toFixed(3)}</b>, P<sub>R</sub> = <b>${f.P_R.toFixed(3)}</b>`);
+          lines.rt.push(`${name}: 1 / (1 + ${f.P_R.toFixed(3)} × ${(Lanes.E_R - 1).toFixed(2)}) = <b>${f.f_RT.toFixed(3)}</b>`);
+          lines.lu.push(`${name}: N = 1 → <b>1.000</b>`);
+          lines.shared.push(`${name}: E<sub>L</sub> = ${fmt(s0)} / (${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(g)}) = ${fmt(s0)} / ${ap.s_L.toFixed(0)} = <b>${f.E_L.toFixed(2)}</b><br>` +
+            `&nbsp; f<sub>LT</sub> = 1 / (1 + ${f.P_L.toFixed(3)} × ${(f.E_L - 1).toFixed(2)}) = <b>${f.f_LT.toFixed(3)}</b>`);
+          lines.sat.push(`${name}: ${fmt(s0)} × 1 × 1 × ${f.f_LT.toFixed(3)} × ${f.f_RT.toFixed(3)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
+        } else {
+          lines.sat.push(`${name}: ${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(g)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
+        }
+      }
+      const oppId = Lanes.OPPOSITE[ap.id];
+      lines.opp.push(`${ap.id} lefts face ${oppId}: v<sub>o</sub> = ${fmt(settings.demand[oppId].T)} + ${fmt(settings.demand[oppId].R)} = <b>${fmt(o.v_o)}</b>; ` +
+        `s<sub>o</sub> = ${fmt(s0)} × ${o.n} × ${o.f_LU.toFixed(3)} × ${o.f_RT.toFixed(3)} = <b>${o.s_o.toFixed(0)}</b>`);
+      lines.gs.push(o.v_o >= o.s_o
+        ? `${ap.id}: v<sub>o</sub> ≥ s<sub>o</sub> → the oncoming queue never clears: <b>g<sub>s</sub> = g = ${fmt(g)} s</b>`
+        : `${ap.id}: ${fmt(o.v_o)} × (${fmt(C)} − ${fmt(g)}) / (${o.s_o.toFixed(0)} − ${fmt(o.v_o)}) = <b>${L.g_s.toFixed(1)} s</b>${L.g_s >= g ? ' (capped at g)' : ''}`);
+      const q = o.v_o / 3600;
+      lines.sp.push(o.v_o > 0
+        ? `${ap.id}: ${fmt(o.v_o)} × e<sup>−${(q * Lanes.CRITICAL_GAP).toFixed(3)}</sup> / (1 − e<sup>−${(q * Lanes.FOLLOW_UP).toFixed(3)}</sup>) = <b>${L.s_p.toFixed(0)} veh/h</b>`
+        : `${ap.id}: no oncoming traffic → 3600 / t<sub>f</sub> = <b>${L.s_p.toFixed(0)} veh/h</b>`);
+      lines.cl.push(`${ap.id}: ${L.s_p.toFixed(0)} × (${fmt(g)} − ${L.g_s.toFixed(1)}) / ${fmt(C)} + ${Lanes.SNEAKERS} × 3600 / ${fmt(C)} = ${L.cGap.toFixed(0)} + ${L.cSneak.toFixed(0)} = <b>${L.c.toFixed(0)} veh/h</b>`);
+    }
+    el('fLayout').innerHTML = lines.layout.join('<br>');
+    el('fShares').innerHTML = lines.shares.join('<br>');
+    el('fRT').innerHTML = `E<sub>R</sub> = ${Lanes.E_R}:<br>` + lines.rt.join('<br>');
+    el('fLU').innerHTML = lines.lu.join('<br>') + '<br><span class="note">The live performance cards show f<sub>LU</sub> measured from the simulated lane volumes.</span>';
+    el('fOpp').innerHTML = lines.opp.join('<br>');
+    el('fGs').innerHTML = lines.gs.join('<br>');
+    el('fSp').innerHTML = `t<sub>c</sub> = ${Lanes.CRITICAL_GAP} s, t<sub>f</sub> = ${Lanes.FOLLOW_UP} s:<br>` + lines.sp.join('<br>');
+    el('fCL').innerHTML = `n<sub>sn</sub> = ${Lanes.SNEAKERS}:<br>` + lines.cl.join('<br>');
+    el('fShared').innerHTML = lines.shared.length ? lines.shared.join('<br>') : 'No approach has a single shared lane right now (set Lanes = 1 to see this).';
+    el('fSatAdj').innerHTML = lines.sat.join('<br>');
   }
 
+  // ---------- Part 3 formulas: capacity, v/c, delay (per lane group) ----------
   function renderPerformanceFormulas() {
     const C = Signal.cycleLength(settings.phases);
-    const s = settings.satFlow;
     const { T, k, I } = Performance.DEFAULTS;
     const lines = { cap: [], vc: [], d1: [], d2: [], d: [] };
 
-    for (const a of Signal.APPROACHES) {
-      const g = Traffic.effectiveGreen(settings.phases[a.phaseIndex], settings);
-      const v = settings.volumes[a.id];
-      const r = hcmFor(a);
-      lines.cap.push(`${a.id}: c = ${fmt(s)} × ${fmt(g)} / ${fmt(C)} = <b>${r.c.toFixed(0)} veh/h</b>`);
-      lines.vc.push(`${a.id}: X = ${fmt(v)} / ${r.c.toFixed(0)} = <b>${r.X.toFixed(2)}</b>`);
-      lines.d1.push(`${a.id}: 0.5 × ${fmt(C)} × (1 − ${(g / C).toFixed(3)})² / (1 − ${Math.min(1, r.X).toFixed(2)} × ${(g / C).toFixed(3)}) = <b>${r.d1.toFixed(1)} s</b>`);
-      lines.d2.push(`${a.id}: X = ${r.X.toFixed(2)}, c = ${r.c.toFixed(0)} → <b>${r.d2.toFixed(1)} s</b>`);
-      lines.d.push(`${a.id}: ${r.d1.toFixed(1)} × 1 + ${r.d2.toFixed(1)} + 0 = <b>${r.d.toFixed(1)} s</b> (LOS ${r.los})`);
+    for (const ap of analysis.approaches) {
+      const g = ap.g;
+      for (const r of ap.groups) {
+        const name = groupName(ap, r);
+        lines.cap.push(`${name}: c = ${r.s.toFixed(0)} × ${fmt(g)} / ${fmt(C)} = <b>${r.c.toFixed(0)} veh/h</b>`);
+        lines.vc.push(`${name}: X = ${fmt(r.v)} / ${r.c.toFixed(0)} = <b>${r.X.toFixed(2)}</b>`);
+        lines.d1.push(`${name}: 0.5 × ${fmt(C)} × (1 − ${(g / C).toFixed(3)})² / (1 − ${Math.min(1, r.X).toFixed(2)} × ${(g / C).toFixed(3)}) = <b>${r.d1.toFixed(1)} s</b>`);
+        lines.d2.push(`${name}: X = ${r.X.toFixed(2)}, c = ${r.c.toFixed(0)} → <b>${r.d2.toFixed(1)} s</b>`);
+        lines.d.push(`${name}: ${r.d1.toFixed(1)} × 1 + ${r.d2.toFixed(1)} + 0 = <b>${r.d.toFixed(1)} s</b> (LOS ${r.los})`);
+      }
     }
     el('fCapacity').innerHTML = lines.cap.join('<br>');
     el('fVC').innerHTML = lines.vc.join('<br>');
@@ -253,13 +327,13 @@
     el('fD2').innerHTML = `Using T = ${T} h, k = ${k}, I = ${I}:<br>` + lines.d2.join('<br>');
     el('fD').innerHTML = 'Using PF = 1, d<sub>3</sub> = 0:<br>' + lines.d.join('<br>');
 
-    const items = Signal.APPROACHES.map((a) => ({ delay: hcmFor(a).d, volume: settings.volumes[a.id] }));
-    const dI = Performance.weightedDelay(items);
-    const num = items.filter((x) => x.volume > 0).map((x) => `${x.delay.toFixed(1)}×${fmt(x.volume)}`).join(' + ');
-    const den = items.filter((x) => x.volume > 0).map((x) => fmt(x.volume)).join(' + ');
-    el('fDI').innerHTML = Number.isFinite(dI)
-      ? `HCM: (${num}) / (${den}) = <b>${dI.toFixed(1)} s</b> (LOS ${Performance.levelOfService(dI)})`
-      : 'No traffic.';
+    const apLines = analysis.approaches.map((ap) => Number.isFinite(ap.delay)
+      ? `${ap.id}: (${ap.groups.filter((x) => x.v > 0).map((x) => `${x.d.toFixed(1)}×${fmt(x.v)}`).join(' + ')}) / ${fmt(ap.volume)} = <b>${ap.delay.toFixed(1)} s</b> (LOS ${ap.los})`
+      : `${ap.id}: no traffic`);
+    const dI = analysis.delay;
+    el('fDI').innerHTML = apLines.join('<br>') + '<br>' + (Number.isFinite(dI)
+      ? `Intersection: <b>${dI.toFixed(1)} s</b> (LOS ${analysis.los})`
+      : 'No traffic.');
   }
 
   // ---------- Live performance panel ----------
@@ -271,59 +345,80 @@
   function renderPerformance() {
     const sim = state.sim;
     const C = Signal.cycleLength(settings.phases);
+    const hours = (sim.time - sim.statsStart) / 3600;
     let html = '';
     let simDelaySum = 0, simServed = 0;
-    const hcmItems = [];
 
     for (const ap of sim.approaches) {
       const a = ap.approach;
-      const st = ap.stats;
-      const r = hcmFor(a);
-      const queue = Traffic.queueLength(ap, sim.time);
-      const simDelay = st.served > 0 ? st.totalDelay / st.served : NaN;
-      const simLos = Performance.levelOfService(simDelay, r.X);
-      simDelaySum += st.totalDelay;
-      simServed += st.served;
-      hcmItems.push({ delay: r.d, volume: settings.volumes[a.id] });
+      const an = analysis.approaches.find((x) => x.id === a.id);
+      let apDelay = 0, apServed = 0, maxX = 0;
+      let worst = null; // most important message among this approach's lane groups
+      let rows = '';
 
-      // Pick the most important message for this approach.
-      let flag;
-      if (st.cycles >= 3 && st.failures === st.cycles) {
-        flag = { cls: 'bad', text: 'Cycle failure: the queue never fully clears' };
-      } else if (r.X > 1) {
-        flag = { cls: 'bad', text: 'Over capacity: demand exceeds what the green can serve' };
-      } else if (st.lastFailed) {
-        flag = { cls: 'bad', text: `Cycle failure last green: ${st.lastLeftOver} vehicle${st.lastLeftOver === 1 ? '' : 's'} left waiting` };
-      } else if (st.failures > 0) {
-        flag = { cls: 'warn', text: `Occasional cycle failures (${st.failures} so far)` };
-      } else if (st.cycles > 0) {
-        flag = { cls: 'ok', text: 'Queue clears every cycle' };
-      } else {
-        flag = { cls: 'warn', text: 'Waiting for the first green to finish…' };
+      ap.groups.forEach((grp, gi) => {
+        const st = grp.stats;
+        const r = an.groups[gi];
+        const queue = Traffic.groupQueue(ap, grp, sim.time);
+        const simDelay = st.served > 0 ? st.totalDelay / st.served : NaN;
+        apDelay += st.totalDelay; apServed += st.served; maxX = Math.max(maxX, r.X);
+
+        let flag;
+        if (st.cycles >= 3 && st.failures === st.cycles) flag = { rank: 5, cls: 'bad', text: `${a.id} ${grp.id}: cycle failure every green, the queue never clears` };
+        else if (r.X > 1) flag = { rank: 4, cls: 'bad', text: `${a.id} ${grp.id}: over capacity, demand exceeds what the green can serve` };
+        else if (st.lastFailed) flag = { rank: 3, cls: 'bad', text: `${a.id} ${grp.id}: cycle failure last green, ${st.lastLeftOver} vehicle${st.lastLeftOver === 1 ? '' : 's'} left waiting` };
+        else if (st.failures > 0) flag = { rank: 2, cls: 'warn', text: `${a.id} ${grp.id}: occasional cycle failures (${st.failures} so far)` };
+        else if (st.cycles > 0) flag = { rank: 1, cls: 'ok', text: 'Every lane group clears every cycle' };
+        else flag = { rank: 0, cls: 'warn', text: 'Waiting for the first green to finish…' };
+        if (!worst || flag.rank > worst.rank) worst = flag;
+
+        rows += `<tr class="${flag.cls === 'bad' ? 'fail' : ''}">
+          <td><b>${grp.id}</b></td>
+          <td class="opt">${fmt(r.v)} · ${r.c.toFixed(0)}</td>
+          <td>${r.X.toFixed(2)}</td>
+          <td>${r.d.toFixed(1)} · ${Number.isFinite(simDelay) ? simDelay.toFixed(1) : '–'}</td>
+          <td>${losBadge(Performance.levelOfService(simDelay, r.X))}</td>
+          <td>${queue} · ${st.maxQueue}</td>
+          <td>${st.failures}/${st.cycles}</td>
+        </tr>`;
+      });
+
+      simDelaySum += apDelay; simServed += apServed;
+      const apSim = apServed > 0 ? apDelay / apServed : NaN;
+
+      // Measured lane volumes and lane utilization of the TR group
+      let laneUse = '';
+      if (hours > 0.02) {
+        const perLane = ap.lanes.map((l) => l.served / hours);
+        laneUse = `Measured lane volumes: ${ap.lanes.map((l, i) => `${l.moves.join('')} <b>${perLane[i].toFixed(0)}</b>`).join(' · ')} veh/h`;
+        const tr = ap.groups.find((g) => g.id === 'TR');
+        if (tr && tr.lanes.length > 1) {
+          const vols = tr.lanes.map((i) => perLane[i]);
+          const vg = vols.reduce((x, y) => x + y, 0), vmax = Math.max(...vols);
+          if (vmax > 0) laneUse += ` · TR f<sub>LU</sub> = ${vg.toFixed(0)} / (${tr.lanes.length} × ${vmax.toFixed(0)}) = <b>${(vg / (tr.lanes.length * vmax)).toFixed(3)}</b> (HCM ${Lanes.laneUtilization(tr.lanes.length).toFixed(3)})`;
+        }
       }
 
       html += `
-        <article class="approach-card ${flag.cls === 'bad' ? 'failing' : ''}">
+        <article class="approach-card ${worst.cls === 'bad' ? 'failing' : ''}">
           <header>
-            <h3>${a.id} approach<span>${a.travel}</span></h3>
-            ${losBadge(simLos, true)}
+            <h3>${a.id} approach<span>${a.travel} · ${Lanes.layoutLabel(ap.lanes.length)} · sim ${Number.isFinite(apSim) ? apSim.toFixed(1) + ' s' : '–'} · HCM ${Number.isFinite(an.delay) ? an.delay.toFixed(1) + ' s' : '–'}</span></h3>
+            ${losBadge(Performance.levelOfService(apSim, maxX), true)}
           </header>
-          <dl class="metrics">
-            <dt>Queue now</dt><dd>${queue} veh</dd>
-            <dt>Max queue</dt><dd>${st.maxQueue} veh</dd>
-            <dt>Delay · sim</dt><dd>${Number.isFinite(simDelay) ? simDelay.toFixed(1) + ' s' : '–'}</dd>
-            <dt>Delay · HCM</dt><dd>${r.d.toFixed(1)} s (${r.los})</dd>
-            <dt>Capacity c</dt><dd>${r.c.toFixed(0)} veh/h</dd>
-            <dt>v/c (X)</dt><dd>${r.X.toFixed(2)}</dd>
-            <dt>Cycle failures</dt><dd>${st.failures} / ${st.cycles}</dd>
-          </dl>
-          <div class="flag ${flag.cls}">${flag.text}</div>
+          <div class="table-scroll">
+            <table class="group-table">
+              <thead><tr><th>Group</th><th class="opt">v · c<br>veh/h</th><th>v/c</th><th>Delay s<br>HCM · sim</th><th>LOS</th><th>Queue<br>now · max</th><th>Cycle<br>fails</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          <p class="lane-use">${laneUse || 'Measured lane volumes appear after about a minute of simulated time.'}</p>
+          <div class="flag ${worst.cls}">${worst.text}</div>
         </article>`;
     }
     el('perfGrid').innerHTML = html;
 
     const simI = simServed > 0 ? simDelaySum / simServed : NaN;
-    const hcmI = Performance.weightedDelay(hcmItems);
+    const hcmI = analysis.delay;
     el('intersectionSummary').innerHTML = `
       ${losBadge(Performance.levelOfService(simI), true)}
       <div class="label">Whole intersection<br>
@@ -398,7 +493,7 @@
    * timing, not from luck.
    */
   function evaluatePlan(phases) {
-    const planSettings = { ...settings, phases: phases.map((p) => ({ ...p })), volumes: { ...settings.volumes } };
+    const planSettings = { ...settings, phases: phases.map((p) => ({ ...p })), demand: JSON.parse(JSON.stringify(settings.demand)) };
     const sim = Traffic.createSimulation(planSettings);
     const WARMUP = 600, RUN = 3600;
     for (let t = 1; t <= WARMUP; t++) Traffic.advance(sim, t);
@@ -406,35 +501,32 @@
     for (let t = WARMUP + 1; t <= WARMUP + RUN; t++) Traffic.advance(sim, t);
 
     const C = Signal.cycleLength(planSettings.phases);
+    const an = Lanes.analyzeIntersection(planSettings);
     let delaySum = 0, served = 0;
-    const rows = sim.approaches.map((ap) => {
-      const a = ap.approach;
-      const st = ap.stats;
-      const hcm = Performance.analyzeApproach({
-        volume: planSettings.volumes[a.id],
-        satFlow: planSettings.satFlow,
-        effectiveGreen: Traffic.effectiveGreen(planSettings.phases[a.phaseIndex], planSettings),
-        cycleLength: C,
+    const rows = [];
+    sim.approaches.forEach((ap, ai) => {
+      ap.groups.forEach((grp, gi) => {
+        const hcm = an.approaches[ai].groups[gi];
+        const st = grp.stats;
+        delaySum += st.totalDelay;
+        served += st.served;
+        rows.push({
+          id: `${ap.approach.id} ${grp.id}`,
+          X: hcm.X,
+          hcmDelay: hcm.d,
+          hcmLos: hcm.los,
+          simDelay: st.served > 0 ? st.totalDelay / st.served : NaN,
+          failPct: st.cycles > 0 ? (100 * st.failures) / st.cycles : 0,
+          maxQueue: st.maxQueue,
+          volume: hcm.v,
+        });
       });
-      delaySum += st.totalDelay;
-      served += st.served;
-      return {
-        id: a.id,
-        X: hcm.X,
-        hcmDelay: hcm.d,
-        hcmLos: hcm.los,
-        simDelay: st.served > 0 ? st.totalDelay / st.served : NaN,
-        failPct: st.cycles > 0 ? (100 * st.failures) / st.cycles : 0,
-        maxQueue: st.maxQueue,
-        volume: planSettings.volumes[a.id],
-      };
     });
-    const hcmI = Performance.weightedDelay(rows.map((r) => ({ delay: r.hcmDelay, volume: r.volume })));
     return {
       C, rows,
       total: {
-        hcmDelay: hcmI,
-        hcmLos: Performance.levelOfService(hcmI),
+        hcmDelay: an.delay,
+        hcmLos: an.los,
         simDelay: served > 0 ? delaySum / served : NaN,
       },
     };
@@ -453,7 +545,7 @@
   }
 
   function renderComparison(before, after) {
-    let html = `<thead><tr><th>Approach</th><th>v/c (X)</th><th>Delay · HCM</th><th>LOS</th>
+    let html = `<thead><tr><th>Lane group</th><th>v/c (X)</th><th>Delay · HCM</th><th>LOS</th>
       <th>Delay · sim</th><th>Cycle failures</th><th>Max queue</th></tr></thead><tbody>`;
     before.rows.forEach((b, i) => {
       const a = after.rows[i];
@@ -473,19 +565,20 @@
   }
 
   function renderWebsterSteps(r) {
-    const s = settings.satFlow;
     const l1 = settings.startupLost;
     const phases = settings.phases;
     const critIds = r.critical.map((a) => a.id);
     const steps = [];
 
     steps.push({
-      title: 'Flow ratio of each approach',
+      title: 'Flow ratio of each lane group',
       formula: 'y = v / s',
-      body: r.approaches.map((a) => {
+      body: r.groups.map((a) => {
         const isCrit = critIds.includes(a.id);
-        return `<span class="${isCrit ? 'crit' : ''}">${a.id}: ${fmt(a.volume)} / ${fmt(s)} = ${a.y.toFixed(3)}${isCrit ? ' ← critical' : ''}</span>`;
-      }).join('<br>') + '<br>The critical approach of each phase is the one with the highest y; it needs the most green.',
+        return `<span class="${isCrit ? 'crit' : ''}">${a.id}: ${fmt(a.volume)} / ${a.satFlow.toFixed(0)} = ${a.y.toFixed(3)}${isCrit ? ' ← critical' : ''}</span>`;
+      }).join('<br>') + '<br>s is each lane group’s adjusted saturation flow (see “lanes, turns and lane groups”). ' +
+        'The critical lane group of each phase has the highest y; it needs the most green. ' +
+        'Left-turn s depends on the timing, so it uses your current timing.',
     });
 
     steps.push({
@@ -543,7 +636,7 @@
       body: r.finalPhases.map((p, i) => `Phase ${i + 1} (${p.label}): G = ${p.green}, Y = ${fmt(p.yellow)}, AR = ${fmt(p.allRed)}`).join('<br>') +
             `<br>Cycle C = <b>${r.finalCycle} s</b>` +
             `<br>X<sub>c</sub> = ${r.Y.toFixed(3)} × ${r.finalCycle} / (${r.finalCycle} − ${fmt(r.L)}) = <b>${r.Xc.toFixed(2)}</b>` +
-            '<br>Both critical approaches end up with about the same v/c.',
+            '<br>Both critical lane groups end up with about the same v/c.',
     });
 
     el('websterSteps').innerHTML = steps.map((st) => `
@@ -570,14 +663,6 @@
 
     const cursor = document.getElementById('cursor');
     if (cursor) cursor.style.left = `${(s.timeInCycle / s.cycleLength) * 100}%`;
-
-    for (const ap of state.sim.approaches) {
-      const id = ap.approach.id;
-      const queue = Traffic.queueLength(ap, state.sim.time);
-      el('q' + id).textContent = queue;
-      el('a' + id).textContent = ap.stats.served + queue; // arrived = served + still waiting
-      el('d' + id).textContent = ap.stats.served;
-    }
   }
 
   // ---------- The animation loop ----------
@@ -611,6 +696,7 @@
     requestAnimationFrame(frame);
   }
 
+  renderLayoutLabels();
   renderDiagram();
   renderFormulas();
   renderPerformance();
