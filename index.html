@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traffic Signal Timing Simulator</title>
+  <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>Traffic Signal Timing Simulator</h1>
+        <p class="tagline">A two-phase, fixed-time signal at a four-way intersection, with random traffic</p>
+      </div>
+      <nav class="site-nav" aria-label="Site">
+        <a href="./" aria-current="page">Simulator</a>
+        <a href="about.html">About</a>
+        <a href="tests/">Tests</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <!-- ===== The intersection animation ===== -->
+    <section class="card sim-card">
+      <canvas id="intersection" role="img"
+              aria-label="Top-down view of a four-way intersection with a signal on each approach"></canvas>
+
+      <div class="playback">
+        <button id="playPause" class="btn primary" type="button">Pause</button>
+        <button id="reset" class="btn" type="button">Reset simulation</button>
+        <label class="speed">Speed
+          <select id="speed">
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="5">5×</option>
+            <option value="10">10×</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <!-- ===== Timing inputs ===== -->
+    <section class="card controls-card">
+      <h2>Signal timing</h2>
+      <p class="hint">Times in seconds. Changes take effect right away.</p>
+
+      <table class="timing-table">
+        <thead>
+          <tr>
+            <th scope="col">Phase</th>
+            <th scope="col">Green <span class="sym">G</span></th>
+            <th scope="col">Yellow <span class="sym">Y</span></th>
+            <th scope="col">All-red <span class="sym">AR</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">1<span class="sub">N–S</span></th>
+            <td><input type="number" data-phase="0" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 1 green time"></td>
+            <td><input type="number" data-phase="0" data-field="yellow" value="4"  min="3" max="6"   step="0.5" aria-label="Phase 1 yellow time"></td>
+            <td><input type="number" data-phase="0" data-field="allRed" value="2"  min="0" max="6"   step="0.5" aria-label="Phase 1 all-red time"></td>
+          </tr>
+          <tr>
+            <th scope="row">2<span class="sub">E–W</span></th>
+            <td><input type="number" data-phase="1" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 2 green time"></td>
+            <td><input type="number" data-phase="1" data-field="yellow" value="4"  min="3" max="6"   step="0.5" aria-label="Phase 2 yellow time"></td>
+            <td><input type="number" data-phase="1" data-field="allRed" value="2"  min="0" max="6"   step="0.5" aria-label="Phase 2 all-red time"></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="error" role="alert" hidden></p>
+
+      <dl class="status">
+        <div><dt>Active phase</dt><dd id="stPhase">–</dd></div>
+        <div><dt>Interval</dt><dd id="stInterval">–</dd></div>
+        <div><dt>Time left in interval</dt><dd id="stRemaining">–</dd></div>
+        <div><dt>Time in cycle</dt><dd id="stCycle">–</dd></div>
+      </dl>
+    </section>
+
+    <!-- ===== Traffic demand and discharge ===== -->
+    <section class="card controls-card">
+      <h2>Traffic</h2>
+      <p class="hint">Volume = average arrival rate. One through lane per approach.</p>
+
+      <table class="timing-table demand-table">
+        <thead>
+          <tr>
+            <th scope="col">Approach</th>
+            <th scope="col">Volume <span class="sym">v</span><span class="unit">veh/h</span></th>
+            <th scope="col" class="num">Queue</th>
+            <th scope="col" class="num">Arrived</th>
+            <th scope="col" class="num">Served</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">N<span class="sub">Southbound</span></th>
+            <td><input type="number" data-approach="N" value="500" min="0" max="1500" step="25" aria-label="North approach volume"></td>
+            <td class="num" id="qN">0</td><td class="num" id="aN">0</td><td class="num" id="dN">0</td>
+          </tr>
+          <tr>
+            <th scope="row">S<span class="sub">Northbound</span></th>
+            <td><input type="number" data-approach="S" value="450" min="0" max="1500" step="25" aria-label="South approach volume"></td>
+            <td class="num" id="qS">0</td><td class="num" id="aS">0</td><td class="num" id="dS">0</td>
+          </tr>
+          <tr>
+            <th scope="row">E<span class="sub">Westbound</span></th>
+            <td><input type="number" data-approach="E" value="300" min="0" max="1500" step="25" aria-label="East approach volume"></td>
+            <td class="num" id="qE">0</td><td class="num" id="aE">0</td><td class="num" id="dE">0</td>
+          </tr>
+          <tr>
+            <th scope="row">W<span class="sub">Eastbound</span></th>
+            <td><input type="number" data-approach="W" value="350" min="0" max="1500" step="25" aria-label="West approach volume"></td>
+            <td class="num" id="qW">0</td><td class="num" id="aW">0</td><td class="num" id="dW">0</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="settings-grid">
+        <label>Saturation flow <span class="sym">s</span>
+          <span class="unit">veh/h/lane</span>
+          <input type="number" data-setting="satFlow" value="1900" min="1000" max="2400" step="50">
+        </label>
+        <label>Start-up lost time <span class="sym">l<sub>1</sub></span>
+          <span class="unit">s</span>
+          <input type="number" data-setting="startupLost" value="2" min="0" max="4" step="0.5">
+        </label>
+        <label>Yellow used <span class="sym">e</span>
+          <span class="unit">s (≤ yellow)</span>
+          <input type="number" data-setting="yellowUsed" value="2" min="0" max="6" step="0.5">
+        </label>
+      </div>
+      <p class="error" role="alert" hidden></p>
+    </section>
+
+    <!-- ===== Performance ===== -->
+    <section class="card full">
+      <div class="perf-head">
+        <div>
+          <h2>Performance</h2>
+          <p class="hint" id="perfSince">Measured from the simulation since your last change.</p>
+        </div>
+        <div class="intersection-summary" id="intersectionSummary"></div>
+      </div>
+      <div class="perf-grid" id="perfGrid"></div>
+      <p class="hint perf-note">
+        <b>Sim</b> = measured from the simulated vehicles (delay averaged over vehicles that
+        have crossed). <b>HCM</b> = calculated with the Highway Capacity Manual control-delay formula.
+        <b>Max queue</b> = the longest line of vehicles waiting at the start of a green. The big letter is LOS from the simulated delay.
+        Stats restart whenever you change an input, so they always describe the current settings.
+      </p>
+    </section>
+
+    <!-- ===== Webster's method ===== -->
+    <section class="card full">
+      <div class="perf-head">
+        <div>
+          <h2>Suggest timing: Webster’s method</h2>
+          <p class="hint">Works out a cycle length and green split from your volumes.
+            Yellow and all-red stay as you set them; they're safety values, not demand-based.</p>
+        </div>
+        <button id="suggestBtn" class="btn primary" type="button">Suggest timing</button>
+      </div>
+
+      <div id="websterOutput" hidden>
+        <ol class="steps" id="websterSteps"></ol>
+        <div id="websterNotes"></div>
+
+        <h3 class="compare-title">Before vs. after</h3>
+        <p class="hint">Both plans run through the same random traffic (same seed) for a 10-minute warm-up
+          and then 1 simulated hour, so the comparison is fair. Lower is better in every column.</p>
+        <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
+        <div class="table-scroll"><table class="compare" id="compareTable"></table></div>
+
+        <div class="webster-actions">
+          <button id="applyBtn" class="btn primary" type="button">Apply suggested timing</button>
+          <button id="restoreBtn" class="btn" type="button" hidden>Restore previous timing</button>
+          <span id="websterStatus" class="status-text" role="status"></span>
+        </div>
+
+        <h3 class="vars-title">Variables</h3>
+        <table class="vars">
+          <tbody>
+            <tr><th>y</th><td>Flow ratio of an approach: demand as a share of saturation flow</td><td>—</td></tr>
+            <tr><th>y<sub>i</sub></th><td>Critical flow ratio of phase i: the largest y among the approaches that move in that phase</td><td>—</td></tr>
+            <tr><th>Y</th><td>Sum of the critical flow ratios for all phases</td><td>—</td></tr>
+            <tr><th>t<sub>L,i</sub></th><td>Lost time of phase i = l<sub>1</sub> + l<sub>2</sub></td><td>s</td></tr>
+            <tr><th>L</th><td>Total lost time per cycle: time no approach can use at saturation flow</td><td>s</td></tr>
+            <tr><th>C<sub>o</sub></th><td>Webster’s optimum cycle length (minimizes delay)</td><td>s</td></tr>
+            <tr><th>C − L</th><td>Total effective green available to share between phases</td><td>s</td></tr>
+            <tr><th>X<sub>c</sub></th><td>Critical v/c ratio of the intersection</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===== Timing diagram ===== -->
+    <section class="card full">
+      <h2>Timing diagram</h2>
+      <p class="hint">What each approach sees over one cycle. The black line is “now”.</p>
+      <div class="diagram" id="diagram"></div>
+      <div class="legend">
+        <span><i class="sw green"></i>Green</span>
+        <span><i class="sw yellow"></i>Yellow</span>
+        <span><i class="sw red"></i>Red</span>
+      </div>
+    </section>
+
+    <!-- ===== The math ===== -->
+    <section class="card full math">
+      <h2>The math: signal timing</h2>
+
+      <div class="formula-block">
+        <h3>Phase duration</h3>
+        <p class="formula">S<sub>i</sub> = G<sub>i</sub> + Y<sub>i</sub> + AR<sub>i</sub></p>
+        <p class="plugged" id="fPhases"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Cycle length</h3>
+        <p class="formula">C = Σ S<sub>i</sub> = Σ (G<sub>i</sub> + Y<sub>i</sub> + AR<sub>i</sub>)</p>
+        <p class="plugged" id="fCycle"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Change and clearance interval</h3>
+        <p class="formula">CI<sub>i</sub> = Y<sub>i</sub> + AR<sub>i</sub></p>
+        <p class="plugged" id="fChange"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Cycles per hour</h3>
+        <p class="formula">N<sub>c</sub> = 3600 / C</p>
+        <p class="plugged" id="fCycles"></p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>i</th><td>Phase number (1 = north–south, 2 = east–west)</td><td>—</td></tr>
+          <tr><th>G<sub>i</sub></th><td>Displayed green time for phase i</td><td>s</td></tr>
+          <tr><th>Y<sub>i</sub></th><td>Yellow change interval for phase i</td><td>s</td></tr>
+          <tr><th>AR<sub>i</sub></th><td>All-red clearance interval after phase i (every approach shows red)</td><td>s</td></tr>
+          <tr><th>S<sub>i</sub></th><td>Total time given to phase i</td><td>s</td></tr>
+          <tr><th>C</th><td>Cycle length: time for the whole pattern to repeat once</td><td>s</td></tr>
+          <tr><th>CI<sub>i</sub></th><td>Change + clearance interval: time between one phase’s green ending and the next phase’s green starting</td><td>s</td></tr>
+          <tr><th>N<sub>c</sub></th><td>Number of cycles that run in one hour</td><td>cycles/h</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ===== The math, part 2 ===== -->
+    <section class="card full math">
+      <h2>The math: arrivals and discharge</h2>
+
+      <div class="formula-block">
+        <h3>Arrival rate</h3>
+        <p class="formula">λ = v / 3600</p>
+        <p class="plugged" id="fLambda"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Random time between arrivals</h3>
+        <p class="formula">t<sub>a</sub> = −ln(1 − U) / λ &nbsp;·&nbsp; mean = 1/λ</p>
+        <p class="plugged" id="fGap"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Poisson probability of n arrivals in time t</h3>
+        <p class="formula">P(n) = (λt)<sup>n</sup> e<sup>−λt</sup> / n!</p>
+        <p class="plugged" id="fPoisson"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Expected arrivals per cycle</h3>
+        <p class="formula">n<sub>a</sub> = v · C / 3600</p>
+        <p class="plugged" id="fArrCycle"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Saturation headway</h3>
+        <p class="formula">h = 3600 / s</p>
+        <p class="plugged" id="fHeadway"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Effective green</h3>
+        <p class="formula">g<sub>i</sub> = G<sub>i</sub> − l<sub>1</sub> + e</p>
+        <p class="plugged" id="fEffGreen"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Most vehicles served per green</h3>
+        <p class="formula">n<sub>s</sub> = g<sub>i</sub> / h = s · g<sub>i</sub> / 3600</p>
+        <p class="plugged" id="fServed"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>When the n-th queued vehicle crosses</h3>
+        <p class="formula">t<sub>n</sub> = t<sub>G</sub> + l<sub>1</sub> + (n − 1) · h</p>
+        <p class="plugged" id="fDischarge"></p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>v</th><td>Volume: average arrival rate on an approach</td><td>veh/h</td></tr>
+          <tr><th>λ</th><td>The same arrival rate expressed per second (lambda)</td><td>veh/s</td></tr>
+          <tr><th>U</th><td>A uniform random number between 0 and 1</td><td>—</td></tr>
+          <tr><th>t<sub>a</sub></th><td>Random time gap between two consecutive arrivals</td><td>s</td></tr>
+          <tr><th>P(n)</th><td>Probability that exactly n vehicles arrive in a period of length t</td><td>—</td></tr>
+          <tr><th>n<sub>a</sub></th><td>Average number of vehicles arriving per cycle</td><td>veh</td></tr>
+          <tr><th>s</th><td>Saturation flow rate: the flow a queue discharges at once moving, if the green never ended</td><td>veh/h/lane</td></tr>
+          <tr><th>h</th><td>Saturation headway: time between queued vehicles crossing the stop line</td><td>s/veh</td></tr>
+          <tr><th>l<sub>1</sub></th><td>Start-up lost time: green time lost while the first drivers react and accelerate</td><td>s</td></tr>
+          <tr><th>e</th><td>Extension of effective green: the part of the yellow that drivers keep using</td><td>s</td></tr>
+          <tr><th>l<sub>2</sub></th><td>Clearance lost time: the part of yellow + all-red nobody uses, l<sub>2</sub> = Y + AR − e</td><td>s</td></tr>
+          <tr><th>g<sub>i</sub></th><td>Effective green: the time phase i is really usable at rate s</td><td>s</td></tr>
+          <tr><th>n<sub>s</sub></th><td>Most vehicles one effective green can serve</td><td>veh</td></tr>
+          <tr><th>t<sub>G</sub></th><td>Moment the green indication comes on</td><td>s</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <!-- ===== The math, part 3 ===== -->
+    <section class="card full math">
+      <h2>The math: performance</h2>
+
+      <div class="formula-block">
+        <h3>Capacity</h3>
+        <p class="formula">c = s · g / C</p>
+        <p class="plugged" id="fCapacity"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Volume-to-capacity ratio</h3>
+        <p class="formula">X = v / c</p>
+        <p class="plugged" id="fVC"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Uniform delay</h3>
+        <p class="formula">d<sub>1</sub> = 0.5 C (1 − g/C)² / [1 − min(1, X) · g/C]</p>
+        <p class="plugged" id="fD1"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Incremental (random + overflow) delay</h3>
+        <p class="formula">d<sub>2</sub> = 900 T [(X − 1) + √((X − 1)² + 8kIX / (cT))]</p>
+        <p class="plugged" id="fD2"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Control delay (HCM)</h3>
+        <p class="formula">d = d<sub>1</sub> · PF + d<sub>2</sub> + d<sub>3</sub></p>
+        <p class="plugged" id="fD"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Measured delay (simulation)</h3>
+        <p class="formula">d̄ = Σ (t<sub>cross</sub> − t<sub>arrive</sub>) / N</p>
+        <p class="plugged">Each vehicle's delay is the time between reaching the stop line and crossing it.
+          d̄ averages that over the N vehicles that have crossed.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Intersection delay</h3>
+        <p class="formula">d<sub>I</sub> = Σ (d<sub>i</sub> · v<sub>i</sub>) / Σ v<sub>i</sub></p>
+        <p class="plugged" id="fDI"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Cycle failure</h3>
+        <p class="plugged">A cycle fails when a vehicle that was already waiting as the effective green began
+          is <i>still</i> waiting when it ends, so it sits through a second red.
+          It's expected when X &gt; 1, and happens now and then near X ≈ 0.9 because arrivals are random.</p>
+      </div>
+
+      <div class="los-wrap">
+        <h3 class="vars-title">Level of service (signalized intersections)</h3>
+        <table class="vars los-table">
+          <thead><tr><th>LOS</th><td>Control delay per vehicle</td><td>Driver’s experience</td></tr></thead>
+          <tbody>
+            <tr><th><span class="los los-A">A</span></th><td>≤ 10 s</td><td>Most vehicles don’t stop</td></tr>
+            <tr><th><span class="los los-B">B</span></th><td>&gt; 10 – 20 s</td><td>Short waits</td></tr>
+            <tr><th><span class="los los-C">C</span></th><td>&gt; 20 – 35 s</td><td>Many vehicles stop; some cycle failures may start</td></tr>
+            <tr><th><span class="los los-D">D</span></th><td>&gt; 35 – 55 s</td><td>Most vehicles stop; noticeable cycle failures</td></tr>
+            <tr><th><span class="los los-E">E</span></th><td>&gt; 55 – 80 s</td><td>Long waits; frequent cycle failures</td></tr>
+            <tr><th><span class="los los-F">F</span></th><td>&gt; 80 s, or v/c &gt; 1.0</td><td>Unacceptable; demand exceeds capacity</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>c</th><td>Capacity: the most vehicles per hour the approach can serve with this timing</td><td>veh/h</td></tr>
+          <tr><th>g/C</th><td>Green ratio: share of the cycle that is effective green</td><td>—</td></tr>
+          <tr><th>X</th><td>Volume-to-capacity (v/c) ratio, also called degree of saturation</td><td>—</td></tr>
+          <tr><th>d<sub>1</sub></th><td>Uniform delay: delay if vehicles arrived perfectly evenly</td><td>s/veh</td></tr>
+          <tr><th>d<sub>2</sub></th><td>Incremental delay: extra delay from random arrivals and overflow queues</td><td>s/veh</td></tr>
+          <tr><th>d<sub>3</sub></th><td>Initial-queue delay from a queue left over before the analysis period (0 here)</td><td>s/veh</td></tr>
+          <tr><th>PF</th><td>Progression factor for platooned arrivals from upstream signals (1 = random arrivals)</td><td>—</td></tr>
+          <tr><th>T</th><td>Analysis period (0.25 h = 15 min)</td><td>h</td></tr>
+          <tr><th>k</th><td>Incremental delay factor (0.5 for pretimed signals)</td><td>—</td></tr>
+          <tr><th>I</th><td>Upstream filtering factor (1.0 for an isolated intersection)</td><td>—</td></tr>
+          <tr><th>d</th><td>Control delay: total delay caused by the signal</td><td>s/veh</td></tr>
+          <tr><th>d̄</th><td>Average delay measured in the simulation</td><td>s/veh</td></tr>
+          <tr><th>d<sub>I</sub></th><td>Volume-weighted average delay for the whole intersection</td><td>s/veh</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>Built with plain HTML, CSS and JavaScript · <a href="about.html">About, assumptions &amp; formulas</a> · <a href="tests/">Automated tests</a></p>
+  </footer>
+
+  <!-- Order matters: each file can only use the ones loaded before it. -->
+  <script src="js/signal.js"></script>
+  <script src="js/traffic.js"></script>
+  <script src="js/performance.js"></script>
+  <script src="js/webster.js"></script>
+  <script src="js/draw.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

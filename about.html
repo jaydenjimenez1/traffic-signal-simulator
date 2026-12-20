@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About · Traffic Signal Timing Simulator</title>
+  <meta name="description" content="What the traffic signal timing simulator models, its assumptions and limitations, and the formulas it uses.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>About this simulator</h1>
+        <p class="tagline">What it models, what it leaves out, and the math behind it</p>
+      </div>
+      <nav class="site-nav" aria-label="Site">
+        <a href="./">Simulator</a>
+        <a href="about.html" aria-current="page">About</a>
+        <a href="tests/">Tests</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+
+    <section class="card">
+      <h2>What it is</h2>
+      <p>An interactive model of one signalized intersection. You set the signal timing and the traffic
+        demand, watch vehicles queue and discharge, and see the results traffic engineers use to judge a
+        signal: capacity, volume-to-capacity ratio, control delay, level of service (LOS), and cycle failures.
+        A <b>Suggest timing</b> button applies Webster’s method and compares the result with your timing,
+        using the same random traffic for both.</p>
+      <p>Every number on the screen is calculated in the open: the formulas are shown with your values
+        plugged in, and an <a href="tests/">automated test page</a> checks them against hand calculations.</p>
+    </section>
+
+    <section class="card">
+      <h2>What it models</h2>
+      <ul>
+        <li><b>Intersection:</b> one isolated four-leg intersection with one through lane per approach
+          (north, south, east, west). There are no turns.</li>
+        <li><b>Signal:</b> fixed-time (pretimed) control with two phases, north–south then east–west.
+          Each phase has green, yellow, and all-red intervals, and the cycle repeats unchanged.</li>
+        <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each approach.
+          The time between arrivals is exponentially distributed. Random numbers are seeded, so a reset
+          replays exactly the same traffic.</li>
+        <li><b>Discharge:</b> vehicles can cross the stop line only during the <i>effective green</i>,
+          which starts l<sub>1</sub> seconds after the green comes on (start-up lost time) and ends e seconds
+          into the yellow. Queued vehicles cross one per saturation headway h = 3600/s, first come, first served.</li>
+        <li><b>Delay:</b> each vehicle’s delay is the time from reaching the stop line to crossing it.
+          The app shows the average of that (“sim”) next to the Highway Capacity Manual control-delay
+          estimate (“HCM”).</li>
+        <li><b>Cycle failure:</b> a vehicle that was already waiting when an effective green began is still
+          waiting when it ends.</li>
+        <li><b>Timing suggestion:</b> Webster’s optimum cycle length, with effective green split in proportion
+          to the critical flow ratios.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>How one vehicle is handled</h2>
+      <ol>
+        <li>Its arrival time at the stop line is drawn at random: previous arrival + (−ln(1 − U) / λ).</li>
+        <li>Its crossing time is the latest of: its arrival, one saturation headway after the vehicle ahead,
+          and the next moment inside an effective-green window for its phase.</li>
+        <li>Its delay = crossing time − arrival time is added to its approach’s totals.</li>
+        <li>At the end of every effective green, the approach is checked for vehicles left over from the
+          start of that green (cycle failure).</li>
+      </ol>
+      <p>Crossing times are calculated exactly, not rounded to animation frames, so the results don’t
+        depend on the speed setting or how fast the computer is.</p>
+    </section>
+
+    <section class="card">
+      <h2>Simplifying assumptions</h2>
+      <ul>
+        <li><b>Through traffic only, one lane per approach.</b> There are no left or right turns, so no
+          permitted-left conflicts, protected phases, or turning saturation-flow adjustments.</li>
+        <li><b>One saturation flow for every approach.</b> The base rate isn’t adjusted for lane width,
+          heavy vehicles, grade, parking, bus blockage, or area type, as the HCM does.</li>
+        <li><b>Point (vertical) queue.</b> Vehicles are stacked at the stop line with no physical length.
+          A vehicle joins the queue when it <i>would have</i> reached the stop line at free-flow speed. The animation
+          draws cars stopping at the back of a real line, so the picture can show a car or two more
+          stopped than the queue count.</li>
+        <li><b>Constant start-up lost time and saturation headway.</b> Every driver in a queue behaves
+          the same; real headways vary from driver to driver and are longer for the first few vehicles.</li>
+        <li><b>Effective green includes vehicles arriving to an empty queue.</b> A vehicle that arrives during
+          the first l<sub>1</sub> seconds of green waits for the effective green, even though in reality a moving
+          vehicle wouldn’t lose that time.</li>
+        <li><b>Isolated intersection with random arrivals.</b> There are no upstream signals creating
+          platoons (PF = 1), and queues never spill back from or into neighboring intersections.</li>
+        <li><b>No pedestrians.</b> Green times aren’t checked against pedestrian walk and clearance times.</li>
+        <li><b>Yellow and all-red are your inputs.</b> They aren’t calculated from approach speed and
+          intersection width (the ITE kinematic method).</li>
+        <li><b>Constant demand.</b> The arrival rate doesn’t change during the run (no peak hour factor or
+          time-of-day variation).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Limitations: read the numbers with these in mind</h2>
+      <ul>
+        <li><b>Measured delay covers vehicles that have crossed.</b> When v/c &gt; 1 the queue grows without
+          limit and the longest waits are still in the queue, so the “sim” average underestimates delay.</li>
+        <li><b>Sim and HCM delay measure different things when demand exceeds capacity.</b> The HCM
+          formula describes one 15-minute analysis period (T = 0.25 h). The simulation can run for hours,
+          so its over-capacity delay keeps climbing.</li>
+        <li><b>The start is optimistic.</b> The intersection starts empty, and stats restart whenever an input
+          changes. Let it run for several minutes of simulated time for steady numbers. The Webster comparison
+          uses a 10-minute warm-up followed by 1 simulated hour.</li>
+        <li><b>Webster’s method is a starting point.</b> It minimizes delay for an isolated fixed-time
+          signal with random arrivals. It doesn’t consider coordination with nearby signals, pedestrian
+          minimums, actuated control, or agency timing policies. Cycles are kept between 40 and 150 s.</li>
+        <li><b>Not a design tool.</b> This is a teaching and portfolio project. Real signal timing uses
+          field counts, local saturation-flow data, the full HCM procedure or tools like Synchro or Vissim,
+          and the agency’s standards.</li>
+      </ul>
+    </section>
+
+    <section class="card math-ref">
+      <h2>Formulas used</h2>
+
+      <h3>Signal timing</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>S<sub>i</sub> = G<sub>i</sub> + Y<sub>i</sub> + AR<sub>i</sub></th><td>Duration of phase i</td></tr>
+          <tr><th>C = Σ S<sub>i</sub></th><td>Cycle length</td></tr>
+          <tr><th>N<sub>c</sub> = 3600 / C</th><td>Cycles per hour</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Arrivals and discharge</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>λ = v / 3600</th><td>Arrival rate, veh/s</td></tr>
+          <tr><th>t<sub>a</sub> = −ln(1 − U) / λ</th><td>Random time between arrivals (exponential)</td></tr>
+          <tr><th>P(n) = (λt)<sup>n</sup> e<sup>−λt</sup> / n!</th><td>Poisson probability of n arrivals in time t</td></tr>
+          <tr><th>h = 3600 / s</th><td>Saturation headway</td></tr>
+          <tr><th>g = G − l<sub>1</sub> + e</th><td>Effective green</td></tr>
+          <tr><th>t<sub>n</sub> = t<sub>G</sub> + l<sub>1</sub> + (n − 1) h</th><td>When the n-th queued vehicle crosses</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Performance (HCM, pretimed, isolated)</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>c = s · g / C</th><td>Capacity</td></tr>
+          <tr><th>X = v / c</th><td>Volume-to-capacity ratio</td></tr>
+          <tr><th>d<sub>1</sub> = 0.5 C (1 − g/C)² / [1 − min(1, X) g/C]</th><td>Uniform delay</td></tr>
+          <tr><th>d<sub>2</sub> = 900 T [(X − 1) + √((X − 1)² + 8kIX / (cT))]</th><td>Incremental delay, with T = 0.25 h, k = 0.5, I = 1</td></tr>
+          <tr><th>d = d<sub>1</sub> · PF + d<sub>2</sub> + d<sub>3</sub></th><td>Control delay, with PF = 1, d<sub>3</sub> = 0</td></tr>
+          <tr><th>d<sub>I</sub> = Σ d<sub>i</sub> v<sub>i</sub> / Σ v<sub>i</sub></th><td>Intersection delay (volume-weighted)</td></tr>
+          <tr><th>LOS</th><td>A ≤ 10 s, B ≤ 20, C ≤ 35, D ≤ 55, E ≤ 80, F &gt; 80 s or v/c &gt; 1.0</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Webster’s method</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>y = v / s</th><td>Flow ratio. The largest in each phase is the critical y<sub>i</sub></td></tr>
+          <tr><th>Y = Σ y<sub>i</sub></th><td>Sum of critical flow ratios (must be &lt; 1)</td></tr>
+          <tr><th>t<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e)</th><td>Lost time per phase; L = Σ t<sub>L,i</sub></td></tr>
+          <tr><th>C<sub>o</sub> = (1.5 L + 5) / (1 − Y)</th><td>Optimum cycle length, rounded up to 5 s</td></tr>
+          <tr><th>g<sub>i</sub> = (y<sub>i</sub> / Y)(C − L)</th><td>Effective green split</td></tr>
+          <tr><th>G<sub>i</sub> = g<sub>i</sub> + l<sub>1</sub> − e</th><td>Displayed green</td></tr>
+          <tr><th>X<sub>c</sub> = Y · C / (C − L)</th><td>Critical v/c ratio of the intersection</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Symbols</h3>
+      <p class="symbols">
+        <i>G</i>, <i>Y</i>, <i>AR</i>: green, yellow, all-red (s) ·
+        <i>C</i>: cycle length (s) ·
+        <i>v</i>: volume (veh/h) ·
+        <i>s</i>: saturation flow (veh/h/lane) ·
+        <i>l<sub>1</sub></i>: start-up lost time (s) ·
+        <i>e</i>: extension of effective green into the yellow (s) ·
+        <i>g</i>: effective green (s) ·
+        <i>c</i>: capacity (veh/h) ·
+        <i>X</i>: v/c ratio ·
+        <i>T</i>: analysis period (h) ·
+        <i>k</i>: incremental delay factor ·
+        <i>I</i>: upstream filtering factor ·
+        <i>PF</i>: progression factor ·
+        <i>U</i>: uniform random number in [0, 1)
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>How it was checked</h2>
+      <ul>
+        <li><a href="tests/">17 automated tests (87 checks)</a> compare the code with hand calculations
+          for cycle timing, the discharge of a 20-vehicle queue, capacity, v/c, uniform and incremental delay
+          (light, near-capacity, and over-capacity cases), every LOS boundary, and Webster’s method.</li>
+        <li>Over 4 simulated hours with default volumes, the measured delay (14–17 s/veh) agreed with the HCM
+          estimate (16–19 s/veh) within a few seconds. The HCM value is slightly higher because d<sub>2</sub>
+          is a conservative 15-minute estimate.</li>
+        <li>Over 10 simulated hours at 500 veh/h, the model generated 5,040 arrivals against 5,000 expected,
+          well within normal random variation.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>References</h2>
+      <ul class="refs">
+        <li>Transportation Research Board. <i>Highway Capacity Manual: A Guide for Multimodal Mobility
+          Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds.)</li>
+        <li>Webster, F. V. <i>Traffic Signal Settings.</i> Road Research Technical Paper No. 39.
+          Her Majesty’s Stationery Office, London, 1958.</li>
+        <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023.
+          (Yellow change interval of 3 to 6 seconds.)</li>
+        <li>Urbanik, T., et al. <i>Signal Timing Manual</i>, 2nd ed. NCHRP Report 812.
+          Transportation Research Board, Washington, DC, 2015.</li>
+        <li>Mannering, F. L., and S. S. Washburn. <i>Principles of Highway Engineering and Traffic Analysis.</i> Wiley.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>About the author</h2>
+      <p>Built by <b>Jayden Jimenez</b>, a civil engineering student interested in transportation
+        engineering and DOT work, as a way to learn signal timing by building it.</p>
+      <p><a href="https://github.com/jaydenjimenez1">GitHub: jaydenjimenez1</a> ·
+        <a href="https://github.com/jaydenjimenez1/traffic-signal-simulator">Source code</a></p>
+      <p class="hint">Plain HTML, CSS and JavaScript: no frameworks, no server, no build step.</p>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p><a href="./">Simulator</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
+  </footer>
+</body>
+</html>
