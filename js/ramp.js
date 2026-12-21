@@ -1,0 +1,326 @@
+/*
+ * ramp.js — Stage 11: a freeway on-ramp with a ramp meter.
+ *
+ * The freeway is cut into short pieces ("cells"). Every 4 seconds, each cell
+ * passes cars to the next one: as many as it can SEND (it has cars, up to
+ * capacity) but no more than the next cell can RECEIVE (it has room). This is
+ * Daganzo's Cell Transmission Model (1994), a standard way to model freeway
+ * queues forming and moving upstream.
+ *
+ * The on-ramp joins at the merge cell. If the mainline plus the ramp bring
+ * more cars than the merge can carry, a queue forms on the freeway. Once
+ * that happens, the merge moves fewer cars than its capacity (the "capacity
+ * drop", about 5–15% in field data), so the queue grows even faster.
+ *
+ * A ramp meter (a signal on the ramp, one car per green) holds ramp traffic
+ * back so the merge stays just below capacity. The freeway keeps flowing at
+ * full capacity, and the waiting moves onto the ramp. If the ramp queue gets
+ * too long, it backs up onto the city street (spillback), so the meter
+ * releases more cars (queue override).
+ *
+ * No DOM here: the page (ramp-app.js) and the tests both use these functions.
+ */
+const Ramp = (function () {
+  const DT = 4;              // time step, s
+  const SPACING_FT = 25;     // space per queued car on the ramp, ft
+  const DETECTOR_MI = 0.5;   // responsive meter's mainline detector, miles upstream of the merge
+  const UPDATE_S = 20;       // responsive meter recalculates every 20 s
+  const CELL_S = 20;         // a snapshot of every cell for the animation and heatmaps, every 20 s
+  const RAMP_LANE_CAP = 2000; // most an unmetered ramp lane can feed in, veh/h
+  const METER_MIN = 240;     // slowest meter rate per ramp lane, veh/h (15 s cycle)
+  const METER_MAX = 900;     // fastest meter rate per ramp lane, veh/h (4 s cycle)
+
+  const DEFAULTS = {
+    mainLanes: 3,
+    ffs: 65,              // free-flow speed, mph
+    jamDensity: 190,      // veh/mi/ln
+    capDrop: 10,          // % capacity lost once the merge breaks down
+    upstream: 6300,       // mainline demand in the peak hour, veh/h
+    ramp: 800,            // ramp demand in the peak hour, veh/h
+    shoulder: 70,         // demand before and after the peak, % of peak
+    rampLanes: 2,
+    storageFt: 2000,      // ramp length available for the queue, ft
+    meter: 'fixed',       // 'none' | 'fixed' | 'responsive'
+    rate: 750,            // fixed meter rate, veh/h (all ramp lanes)
+    margin: 99,           // responsive meter aims for this % of the merge capacity
+    override: true,       // release cars when the ramp queue is nearly full
+    overridePct: 90,      // queue override threshold, % of storage
+  };
+
+  // ---------- Formulas (each shown on the page) ----------
+
+  // HCM basic freeway capacity: c = 2200 + 10 (FFS − 50), max 2400 pc/h/ln (FFS 55–75 mph)
+  function laneCapacity(ffs) {
+    return Math.min(2400, 2200 + 10 * (Math.max(55, Math.min(75, ffs)) - 50));
+  }
+
+  // Triangular flow–density diagram for N lanes:
+  //   Q = N c, k_c = Q / v_f (critical density), k_j = N k_jam, w = Q / (k_j − k_c) (backward wave speed)
+  function diagram(p) {
+    const Q = p.mainLanes * laneCapacity(p.ffs);
+    const kc = Q / p.ffs;
+    const kj = p.mainLanes * p.jamDensity;
+    const w = Q / (kj - kc);
+    return { c: laneCapacity(p.ffs), Q, kc, kj, w, Qdrop: Q * (1 - p.capDrop / 100) };
+  }
+
+  // Cars the ramp can store: N = L · lanes / spacing
+  function storage(p) {
+    return (p.storageFt * p.rampLanes) / SPACING_FT;
+  }
+
+  // Meter rate limits for the number of ramp lanes
+  function rateLimits(p) {
+    return { min: METER_MIN * p.rampLanes, max: METER_MAX * p.rampLanes };
+  }
+
+  // Demand–capacity metering: let in just what fits, r = Q − v_up (within the limits)
+  function demandCapacityRate(p) {
+    const lim = rateLimits(p);
+    const raw = diagram(p).Q - p.upstream;
+    return { raw, rate: Math.max(lim.min, Math.min(lim.max, raw)), ...lim };
+  }
+
+  // Input–output ramp queue in the peak hour:
+  //   excess = v_ramp − r; queue after T hours = excess · T; time to fill = N / excess; wait ≈ queue / r
+  function rampQueue(vRamp, rate, hours, store) {
+    const excess = vRamp - rate;
+    const queue = Math.max(0, excess * hours);
+    return {
+      excess,
+      queue,
+      fillMin: excess > 0 ? (store / excess) * 60 : Infinity,
+      waitMin: rate > 0 ? (queue / rate) * 60 : Infinity,
+    };
+  }
+
+  // Responsive (demand–capacity) meter: r = (margin · Q) − q_up, within the limits,
+  // where q_up is the mainline flow measured by a detector upstream of the merge.
+  function responsiveRate(Q, marginPct, qUp, lim) {
+    return Math.max(lim.min, Math.min(lim.max, (Q * marginPct) / 100 - qUp));
+  }
+
+  // Daganzo's merge: each side gets what it sends if it all fits; otherwise
+  // the ramp's share is p = ramp lanes / (main lanes + ramp lanes), and a
+  // side that needs less than its share gives the rest to the other.
+  function mid(a, b, c) {
+    return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+  }
+  function merge(Sm, Sr, R, p) {
+    if (Sm + Sr <= R) return { main: Sm, ramp: Sr };
+    return { main: mid(Sm, R - Sr, (1 - p) * R), ramp: mid(Sr, R - Sm, p * R) };
+  }
+
+  // Shockwave speed between two traffic states: u = (q2 − q1) / (k2 − k1)
+  function shockSpeed(q1, k1, q2, k2) {
+    return (q2 - q1) / (k2 - k1);
+  }
+
+  // Unmetered breakdown: the queue's state and how fast its back moves upstream.
+  function breakdown(p) {
+    const d = diagram(p);
+    const total = p.upstream + p.ramp;
+    if (total <= d.Q) return null;
+    const qMain = d.Qdrop - p.ramp;        // mainline flow inside the queue
+    const kQueue = d.kj - qMain / d.w;      // congested density at that flow
+    const kUp = p.upstream / p.ffs;         // arriving traffic, free-flowing
+    return { total, qMain, kQueue, kUp, u: shockSpeed(p.upstream, kUp, qMain, kQueue) };
+  }
+
+  // Demand at time t (s): shoulder for 30 min, a 15-min rise, the peak hour,
+  // a 15-min fall, then shoulder until 2.5 h.
+  const RISE = 900, PEAK_START = 2700, PEAK_END = 6300, RUN_END = 9000;
+  function demandFactor(p, t) {
+    const lo = p.shoulder / 100;
+    if (t < PEAK_START - RISE || t >= PEAK_END + RISE) return lo;
+    if (t < PEAK_START) return lo + (1 - lo) * (t - (PEAK_START - RISE)) / RISE;
+    if (t < PEAK_END) return 1;
+    return 1 - (1 - lo) * (t - PEAK_END) / RISE;
+  }
+
+  // ---------- The simulation ----------
+
+  /*
+   * simulate(p): run 2.5 hours. The freeway is 2 miles of cells upstream of the
+   * merge and 0.5 mile downstream. Returns time series for the charts and totals.
+   */
+  function simulate(params) {
+    const p = { ...DEFAULTS, ...params };
+    const d = diagram(p);
+    const dx = (p.ffs * DT) / 3600;               // cell length, mi (a car at v_f crosses one cell per step)
+    const nUp = Math.round(2 / dx), nDown = Math.max(2, Math.round(0.5 / dx));
+    const nCells = nUp + nDown, m = nUp;           // cell m is the merge
+    const n = new Array(nCells).fill(0);          // cars in each cell
+    const lim = rateLimits(p);
+    const store = storage(p);
+    const pShare = p.rampLanes / (p.mainLanes + p.rampLanes);
+    const det = Math.max(0, m - Math.round(DETECTOR_MI / dx)); // the detector sits at the entry to this cell
+    const h = DT / 3600;
+    const rampCap = RAMP_LANE_CAP * p.rampLanes;
+
+    // Start at the shoulder demand, free-flowing
+    const k0 = (p.upstream * p.shoulder / 100) / p.ffs;
+    const k1 = Math.min(d.kc, (p.upstream + p.ramp) * p.shoulder / 100 / p.ffs);
+    for (let i = 0; i < nCells; i++) n[i] = (i < m ? k0 : k1) * dx;
+
+    let rate = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? lim.max : rampCap;
+    let qRamp = 0, qOrigin = 0;
+    let cumRampIn = 0, cumRampOut = 0;
+    const rampIn = [], rampOut = [];              // cumulative counts each step, for FIFO waits
+    const series = [];                            // one row per minute
+    const cells = [];                             // speeds per cell, one row per 20 s
+    let minute = { out: 0, main: 0, rampFlow: 0, steps: 0 };
+    let ttt = 0, vmtTime = 0, rampDelay = 0, originDelay = 0;
+    let spillSteps = 0, maxQueue = 0, overrideSteps = 0, peakOut = 0;
+    let breakdownAt = null, maxBackMi = 0, broken = false, brokenSteps = 0;
+    let sinceUpdate = 0, detSum = 0, detN = 0;
+    let arrived = n.reduce((a, b) => a + b, 0), departed = 0;   // car counts, to check none are lost
+
+    const speedOf = (k) => (k <= d.kc ? p.ffs : Math.max(0, (d.w * (d.kj - k)) / k));
+
+    for (let step = 0; step * DT < RUN_END; step++) {
+      const t = step * DT;
+      const f = demandFactor(p, t);
+      const vUp = p.upstream * f, vRamp = p.ramp * f;
+
+      // What each cell can send and receive (veh/h)
+      const S = new Array(nCells), R = new Array(nCells);
+      for (let i = 0; i < nCells; i++) {
+        const k = n[i] / dx;
+        const cap = i === m && broken ? d.Qdrop : d.Q;  // capacity drop at the merge while it is broken down
+        S[i] = Math.min(p.ffs * k, cap);
+        R[i] = Math.max(0, Math.min(d.Q, d.w * (d.kj - k)));
+      }
+
+      // Ramp meter rate this step
+      if (p.meter === 'responsive' && sinceUpdate >= UPDATE_S) {
+        rate = responsiveRate(d.Q, p.margin, detSum / detN, lim); // average flow over the last 20 s
+        sinceUpdate = 0; detSum = 0; detN = 0;
+      }
+      let meterRate = p.meter === 'none' ? rampCap : rate;
+      // Queue override: once the queue reaches the threshold, let through the
+      // cars arriving plus enough to bring it back to the threshold within a minute.
+      const threshold = (p.overridePct / 100) * store;
+      const overrideOn = p.meter !== 'none' && p.override && qRamp >= threshold;
+      if (overrideOn) {
+        meterRate = Math.min(lim.max, Math.max(meterRate, vRamp + (qRamp - threshold) * 60));
+        overrideSteps++;
+      }
+
+      // Ramp sends what's waiting plus what arrives, up to the meter rate
+      const Sr = Math.min(qRamp / h + vRamp, meterRate, rampCap);
+      // Mainline origin sends its demand plus any queue waiting off the map
+      const S0 = qOrigin / h + vUp;
+
+      // Flows across each boundary (veh/h)
+      const y = new Array(nCells + 1).fill(0);    // y[i] = into cell i; y[nCells] = out of the last cell
+      y[0] = Math.min(S0, R[0]);
+      for (let i = 1; i < nCells; i++) if (i !== m) y[i] = Math.min(S[i - 1], R[i]);
+      // Breakdown: more cars arrive at the merge than it can carry. It recovers
+      // only when the queue at and just before the merge has cleared.
+      if (!broken && S[m - 1] + Sr > d.Q + 1e-6) {
+        broken = true;
+        if (breakdownAt === null) breakdownAt = t;
+      } else if (broken && n[m] / dx <= d.kc && n[m - 1] / dx <= d.kc) {
+        broken = false;
+      }
+      if (broken) brokenSteps++;
+      const mg = merge(S[m - 1], Sr, R[m], pShare);
+      y[m] = mg.main;
+      const yRamp = mg.ramp;
+      y[nCells] = S[nCells - 1];
+
+      // Book-keeping before the update (time spent this step)
+      const inSystem = n.reduce((a, b) => a + b, 0);
+      ttt += (inSystem + qRamp + qOrigin) * h;
+      rampDelay += qRamp * h;
+      originDelay += qOrigin * h;
+      for (let i = 1; i <= nCells; i++) vmtTime += (y[i] * h * dx) / p.ffs; // free-flow time for the miles driven
+
+      // Update cars in each cell and the two point queues
+      for (let i = 0; i < nCells; i++) n[i] += (y[i] - (i + 1 === m ? y[m] : y[i + 1])) * h;
+      n[m] += yRamp * h;
+      qOrigin = Math.max(0, qOrigin + (vUp - y[0]) * h);
+      qRamp = Math.max(0, qRamp + (vRamp - yRamp) * h);
+      cumRampIn += vRamp * h; cumRampOut += yRamp * h;
+      arrived += (vUp + vRamp) * h; departed += y[nCells] * h;
+      rampIn.push(cumRampIn); rampOut.push(cumRampOut);
+
+      // The responsive meter's detector counts the mainline cars passing it
+      const kMerge = n[m] / dx;
+      if (p.meter === 'responsive') { detSum += y[det]; detN++; sinceUpdate += DT; }
+      // Watch for breakdown, spillback and the back of the freeway queue
+      if (qRamp > store) spillSteps++;
+      maxQueue = Math.max(maxQueue, qRamp);
+      let back = 0;
+      for (let i = m; i >= 0; i--) if (n[i] / dx > d.kc * 1.05) back = (m - i + 1) * dx;
+      if (qOrigin > 0.5) back = nUp * dx + qOrigin / Math.max(n[0] / dx, d.kc); // queue runs past the map edge
+      maxBackMi = Math.max(maxBackMi, back);
+      if (t >= PEAK_START && t < PEAK_END) peakOut += y[m + 1] * h;
+
+      // Per-minute series
+      minute.out += y[m + 1]; minute.main += y[m]; minute.rampFlow += yRamp; minute.steps++;
+      if ((step + 1) % (60 / DT) === 0) {
+        series.push({
+          t: (t + DT) / 60,
+          out: minute.out / minute.steps,
+          main: minute.main / minute.steps,
+          rampFlow: minute.rampFlow / minute.steps,
+          queue: qRamp,
+          rate: meterRate,
+          override: overrideOn,
+          broken,
+          mergeSpeed: speedOf(kMerge),
+          backMi: back,
+          origin: qOrigin,
+        });
+        minute = { out: 0, main: 0, rampFlow: 0, steps: 0 };
+      }
+      if ((step + 1) % (CELL_S / DT) === 0) {
+        cells.push({
+          t: (t + DT) / 60, speed: n.map((x) => speedOf(x / dx)), density: n.map((x) => x / dx),
+          queue: qRamp, rate: meterRate, override: overrideOn, broken, rampFlow: yRamp, origin: qOrigin,
+        });
+      }
+    }
+
+    // Longest ramp wait (first in, first out): for each car arriving at step i,
+    // find when the cumulative departures reach its place in line.
+    let maxWait = 0, j = 0;
+    for (let i = 0; i < rampIn.length; i++) {
+      while (j < rampOut.length && rampOut[j] < rampIn[i] - 1e-9) j++;
+      if (j >= rampOut.length) break;
+      maxWait = Math.max(maxWait, (j - i) * DT);
+    }
+
+    const totalDelay = Math.max(0, ttt - vmtTime);
+    const left = n.reduce((a, b) => a + b, 0) + qRamp + qOrigin;
+    return {
+      params: p, diagram: d, dx, nUp, nDown, merge: m, det, store, pShare,
+      series, cells,
+      totals: {
+        peakOut,                                 // cars past the merge in the peak hour
+        totalDelay,                              // veh·h, everyone (freeway + ramp + off-map)
+        rampDelay,
+        mainDelay: Math.max(0, totalDelay - rampDelay),
+        maxQueue,
+        maxWaitMin: maxWait / 60,
+        spillMin: (spillSteps * DT) / 60,
+        overrideMin: (overrideSteps * DT) / 60,
+        breakdownMin: breakdownAt === null ? null : breakdownAt / 60,
+        brokenMin: (brokenSteps * DT) / 60,
+        maxBackMi,
+        endOrigin: qOrigin,
+        arrived, departed, left,
+      },
+    };
+  }
+
+  return {
+    DT, SPACING_FT, DETECTOR_MI, UPDATE_S, CELL_S, RAMP_LANE_CAP, METER_MIN, METER_MAX, DEFAULTS, RISE, PEAK_START, PEAK_END, RUN_END,
+    laneCapacity, diagram, storage, rateLimits, demandCapacityRate, rampQueue, responsiveRate,
+    merge, shockSpeed, breakdown, demandFactor, simulate,
+  };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Ramp;
