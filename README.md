@@ -13,7 +13,8 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 ## Features
 
 - Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
-  formula, symbol and HCM number; the page remembers your choice
+  formula, symbol and HCM number; the page remembers your choice. With the math off, movements and lanes have plain
+  names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
 - Top-down animated intersection with an 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
 - Fixed-time or actuated control: minimum and maximum greens, passage time, gap-out, max-out,
   skipped left-turn phases, a "what actually happened" strip, and a fixed-time vs actuated comparison

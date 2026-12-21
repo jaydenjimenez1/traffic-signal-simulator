@@ -62,87 +62,88 @@
     <section class="card controls-card">
       <h2>Signal timing</h2>
       <div class="control-row">
-        <label>Control
+        <label>Kind of light
           <select id="controlMode" aria-label="Type of signal control">
-            <option value="fixed" selected>Fixed-time</option>
-            <option value="actuated">Actuated</option>
+            <option value="fixed" selected>Same timing every round</option>
+            <option value="actuated">Sensors that react to cars</option>
           </select>
         </label>
-        <label class="act-only-inline">Passage time <span class="sym">PT</span>
+        <label class="act-only-inline">End a green after a gap of <span class="sym">PT</span>
           <input type="number" data-setting="passageTime" value="3" min="1" max="6" step="0.5" aria-label="Passage time in seconds"> s
         </label>
       </div>
       <p class="hint">How long each light stays green, then yellow, then red for everyone (all-red), in seconds.</p>
-      <p class="hint fixed-only">Each row is one movement's turn to go, called a <b>phase</b> (φ). Grayed-out rows are
-        left-turn arrows that aren't used, because those drivers turn through gaps instead.</p>
-      <p class="hint act-only-block"><b>Actuated</b> means sensors at the stop line. Each green lasts at least <b>Min</b>, keeps
-        going while cars keep coming (a gap longer than the passage time ends it), and never runs past <b>Max</b>.
+      <p class="hint fixed-only">Each row is one group of cars' turn to go. The north–south street takes its turns first,
+        then the east–west street. Grayed-out rows are left-turn arrows that aren't used, because those drivers wait for a
+        gap in oncoming traffic instead.<span class="math-only"> Engineers call each row a <b>phase</b> (φ).</span></p>
+      <p class="hint act-only-block"><b>Sensors</b> in the road see the cars. Each green lasts at least <b>Shortest</b>, keeps
+        going while cars keep coming (a gap longer than the one you set ends it), and never runs past <b>Longest</b>.
         A left arrow with nobody waiting is skipped.</p>
 
       <table class="timing-table phase-table">
         <thead>
           <tr>
-            <th scope="col">Phase</th>
-            <th scope="col" class="act-only">Min <span class="sym">G<sub>min</sub></span></th>
-            <th scope="col"><span class="fixed-only">Green <span class="sym">G</span></span><span class="act-only-inline">Max <span class="sym">G<sub>max</sub></span></span></th>
+            <th scope="col">Who goes</th>
+            <th scope="col" class="act-only">Shortest green <span class="sym">G<sub>min</sub></span></th>
+            <th scope="col"><span class="fixed-only">Green <span class="sym">G</span></span><span class="act-only-inline">Longest green <span class="sym">G<sub>max</sub></span></span></th>
             <th scope="col">Yellow <span class="sym">Y</span></th>
             <th scope="col">All-red <span class="sym">AR</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr class="barrier-row"><th colspan="5">Barrier 1 · north–south</th></tr>
+          <tr class="barrier-row"><th colspan="5">First: the north–south street<span class="sym"> · barrier 1</span></th></tr>
           <tr data-row-phase="1">
-            <th scope="row">φ1<span class="sub">NB left · ring 1</span></th>
+            <th scope="row">South side<span class="sub">left turn<span class="sym"> · φ1 · ring 1</span></span></th>
             <td class="act-only"><input type="number" data-phase="1" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 1 minimum green"></td>
             <td><input type="number" data-phase="1" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 1 green time"></td>
             <td><input type="number" data-phase="1" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 1 yellow time"></td>
             <td><input type="number" data-phase="1" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 1 all-red time"></td>
           </tr>
           <tr data-row-phase="2">
-            <th scope="row">φ2<span class="sub">SB through · ring 1</span></th>
+            <th scope="row">North side<span class="sub">straight<span class="sym"> · φ2 · ring 1</span></span></th>
             <td class="act-only"><input type="number" data-phase="2" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 2 minimum green"></td>
             <td><input type="number" data-phase="2" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 2 green time"></td>
             <td><input type="number" data-phase="2" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 2 yellow time"></td>
             <td><input type="number" data-phase="2" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 2 all-red time"></td>
           </tr>
           <tr data-row-phase="5">
-            <th scope="row">φ5<span class="sub">SB left · ring 2</span></th>
+            <th scope="row">North side<span class="sub">left turn<span class="sym"> · φ5 · ring 2</span></span></th>
             <td class="act-only"><input type="number" data-phase="5" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 5 minimum green"></td>
             <td><input type="number" data-phase="5" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 5 green time"></td>
             <td><input type="number" data-phase="5" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 5 yellow time"></td>
             <td><input type="number" data-phase="5" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 5 all-red time"></td>
           </tr>
           <tr data-row-phase="6">
-            <th scope="row">φ6<span class="sub">NB through · ring 2</span></th>
+            <th scope="row">South side<span class="sub">straight<span class="sym"> · φ6 · ring 2</span></span></th>
             <td class="act-only"><input type="number" data-phase="6" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 6 minimum green"></td>
             <td><input type="number" data-phase="6" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 6 green time"></td>
             <td><input type="number" data-phase="6" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 6 yellow time"></td>
             <td><input type="number" data-phase="6" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 6 all-red time"></td>
           </tr>
-          <tr class="barrier-row"><th colspan="5">Barrier 2 · east–west</th></tr>
+          <tr class="barrier-row"><th colspan="5">Then: the east–west street<span class="sym"> · barrier 2</span></th></tr>
           <tr data-row-phase="3">
-            <th scope="row">φ3<span class="sub">EB left · ring 1</span></th>
+            <th scope="row">West side<span class="sub">left turn<span class="sym"> · φ3 · ring 1</span></span></th>
             <td class="act-only"><input type="number" data-phase="3" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 3 minimum green"></td>
             <td><input type="number" data-phase="3" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 3 green time"></td>
             <td><input type="number" data-phase="3" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 3 yellow time"></td>
             <td><input type="number" data-phase="3" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 3 all-red time"></td>
           </tr>
           <tr data-row-phase="4">
-            <th scope="row">φ4<span class="sub">WB through · ring 1</span></th>
+            <th scope="row">East side<span class="sub">straight<span class="sym"> · φ4 · ring 1</span></span></th>
             <td class="act-only"><input type="number" data-phase="4" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 4 minimum green"></td>
             <td><input type="number" data-phase="4" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 4 green time"></td>
             <td><input type="number" data-phase="4" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 4 yellow time"></td>
             <td><input type="number" data-phase="4" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 4 all-red time"></td>
           </tr>
           <tr data-row-phase="7">
-            <th scope="row">φ7<span class="sub">WB left · ring 2</span></th>
+            <th scope="row">East side<span class="sub">left turn<span class="sym"> · φ7 · ring 2</span></span></th>
             <td class="act-only"><input type="number" data-phase="7" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 7 minimum green"></td>
             <td><input type="number" data-phase="7" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 7 green time"></td>
             <td><input type="number" data-phase="7" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 7 yellow time"></td>
             <td><input type="number" data-phase="7" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 7 all-red time"></td>
           </tr>
           <tr data-row-phase="8">
-            <th scope="row">φ8<span class="sub">EB through · ring 2</span></th>
+            <th scope="row">West side<span class="sub">straight<span class="sym"> · φ8 · ring 2</span></span></th>
             <td class="act-only"><input type="number" data-phase="8" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 8 minimum green"></td>
             <td><input type="number" data-phase="8" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 8 green time"></td>
             <td><input type="number" data-phase="8" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 8 yellow time"></td>
@@ -153,60 +154,62 @@
       <p class="error" role="alert" hidden></p>
 
       <h3 class="sub-title">Left turns</h3>
-      <p class="hint"><b>Permitted</b>: turn through gaps in oncoming traffic. <b>Protected</b>: only on a green arrow.
-        <b>Protected + permitted</b>: a green arrow, then a flashing yellow arrow. A green arrow needs a left-turn lane (2+ lanes).
-        <b>Lead</b> or <b>lag</b>: the arrow comes before or after the straight-ahead green.</p>
+      <p class="hint">How drivers turning left get across. <b>Wait for a gap</b>: they turn when there's a break in the
+        oncoming cars. <b>Green arrow only</b>: they turn only on their own arrow. <b>Arrow, then gaps</b>: a green arrow first,
+        then a flashing yellow arrow that means “turn when it's clear”. An arrow needs a left-turn lane (2 or more lanes).
+        <b>Arrow comes</b>: before or after the straight-ahead green.<span class="math-only"> (Engineers say permitted,
+        protected, protected + permitted, and lead or lag.)</span></p>
       <table class="timing-table left-table">
         <thead>
-          <tr><th scope="col">Approach</th><th scope="col">Treatment</th><th scope="col">Order</th></tr>
+          <tr><th scope="col">Side</th><th scope="col">Left turns</th><th scope="col">Arrow comes</th></tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">N<span class="sub">SB left · φ5</span></th>
+            <th scope="row">North side<span class="sub sym">SB left · φ5</span></th>
             <td><select data-leftmode="N" aria-label="North approach left-turn treatment">
-              <option value="permitted">Permitted</option>
-              <option value="protected">Protected</option>
-              <option value="protperm" selected>Protected + permitted</option>
+              <option value="permitted">Wait for a gap</option>
+              <option value="protected">Green arrow only</option>
+              <option value="protperm" selected>Arrow, then gaps</option>
             </select></td>
             <td><select data-leftlag="N" aria-label="North approach left-turn phase order">
-              <option value="lead" selected>Lead</option>
-              <option value="lag">Lag</option>
+              <option value="lead" selected>Before</option>
+              <option value="lag">After</option>
             </select></td>
           </tr>
           <tr>
-            <th scope="row">S<span class="sub">NB left · φ1</span></th>
+            <th scope="row">South side<span class="sub sym">NB left · φ1</span></th>
             <td><select data-leftmode="S" aria-label="South approach left-turn treatment">
-              <option value="permitted">Permitted</option>
-              <option value="protected">Protected</option>
-              <option value="protperm" selected>Protected + permitted</option>
+              <option value="permitted">Wait for a gap</option>
+              <option value="protected">Green arrow only</option>
+              <option value="protperm" selected>Arrow, then gaps</option>
             </select></td>
             <td><select data-leftlag="S" aria-label="South approach left-turn phase order">
-              <option value="lead" selected>Lead</option>
-              <option value="lag">Lag</option>
+              <option value="lead" selected>Before</option>
+              <option value="lag">After</option>
             </select></td>
           </tr>
           <tr>
-            <th scope="row">E<span class="sub">WB left · φ7</span></th>
+            <th scope="row">East side<span class="sub sym">WB left · φ7</span></th>
             <td><select data-leftmode="E" aria-label="East approach left-turn treatment">
-              <option value="permitted" selected>Permitted</option>
-              <option value="protected">Protected</option>
-              <option value="protperm">Protected + permitted</option>
+              <option value="permitted" selected>Wait for a gap</option>
+              <option value="protected">Green arrow only</option>
+              <option value="protperm">Arrow, then gaps</option>
             </select></td>
             <td><select data-leftlag="E" aria-label="East approach left-turn phase order">
-              <option value="lead" selected>Lead</option>
-              <option value="lag">Lag</option>
+              <option value="lead" selected>Before</option>
+              <option value="lag">After</option>
             </select></td>
           </tr>
           <tr>
-            <th scope="row">W<span class="sub">EB left · φ3</span></th>
+            <th scope="row">West side<span class="sub sym">EB left · φ3</span></th>
             <td><select data-leftmode="W" aria-label="West approach left-turn treatment">
-              <option value="permitted" selected>Permitted</option>
-              <option value="protected">Protected</option>
-              <option value="protperm">Protected + permitted</option>
+              <option value="permitted" selected>Wait for a gap</option>
+              <option value="protected">Green arrow only</option>
+              <option value="protperm">Arrow, then gaps</option>
             </select></td>
             <td><select data-leftlag="W" aria-label="West approach left-turn phase order">
-              <option value="lead" selected>Lead</option>
-              <option value="lag">Lag</option>
+              <option value="lead" selected>Before</option>
+              <option value="lag">After</option>
             </select></td>
           </tr>
         </tbody>
@@ -224,8 +227,8 @@
     <!-- ===== Traffic demand and discharge ===== -->
     <section class="card controls-card">
       <h2>Traffic</h2>
-      <p class="hint">How many cars arrive per hour from each side, by where they're going, and how many lanes each side has.
-        With 2 or more lanes, the inside lane is for left turns.</p>
+      <p class="hint">How many cars arrive each hour from each side, split by where they're going, and how many lanes each
+        side has. With 2 or more lanes, the inside lane is only for turning left.</p>
 
       <div class="level-row">
         <label for="trafficLevel">Traffic level</label>
@@ -237,37 +240,37 @@
       <table class="timing-table demand-table">
         <thead>
           <tr>
-            <th scope="col">Approach</th>
+            <th scope="col">Side</th>
             <th scope="col">Lanes <span class="sym">N</span></th>
             <th scope="col">Left <span class="sym">v<sub>L</sub></span></th>
-            <th scope="col">Through <span class="sym">v<sub>T</sub></span></th>
+            <th scope="col">Straight <span class="sym">v<sub>T</sub></span></th>
             <th scope="col">Right <span class="sym">v<sub>R</sub></span></th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">N<span class="sub">Southbound</span><span class="sub lanes-label" id="layoutN"></span></th>
+            <th scope="row">North side<span class="sub">heading south</span><span class="sub lanes-label sym" id="layoutN"></span></th>
             <td><select data-lanes="N" aria-label="North approach number of lanes"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></td>
             <td><input type="number" data-approach="N" data-move="L" value="100" min="0" max="1500" step="10" aria-label="North approach left-turn volume"></td>
             <td><input type="number" data-approach="N" data-move="T" value="450" min="0" max="2500" step="10" aria-label="North approach through volume"></td>
             <td><input type="number" data-approach="N" data-move="R" value="80" min="0" max="1500" step="10" aria-label="North approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">S<span class="sub">Northbound</span><span class="sub lanes-label" id="layoutS"></span></th>
+            <th scope="row">South side<span class="sub">heading north</span><span class="sub lanes-label sym" id="layoutS"></span></th>
             <td><select data-lanes="S" aria-label="South approach number of lanes"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></td>
             <td><input type="number" data-approach="S" data-move="L" value="80" min="0" max="1500" step="10" aria-label="South approach left-turn volume"></td>
             <td><input type="number" data-approach="S" data-move="T" value="420" min="0" max="2500" step="10" aria-label="South approach through volume"></td>
             <td><input type="number" data-approach="S" data-move="R" value="70" min="0" max="1500" step="10" aria-label="South approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">E<span class="sub">Westbound</span><span class="sub lanes-label" id="layoutE"></span></th>
+            <th scope="row">East side<span class="sub">heading west</span><span class="sub lanes-label sym" id="layoutE"></span></th>
             <td><select data-lanes="E" aria-label="East approach number of lanes"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></td>
             <td><input type="number" data-approach="E" data-move="L" value="60" min="0" max="1500" step="10" aria-label="East approach left-turn volume"></td>
             <td><input type="number" data-approach="E" data-move="T" value="250" min="0" max="2500" step="10" aria-label="East approach through volume"></td>
             <td><input type="number" data-approach="E" data-move="R" value="50" min="0" max="1500" step="10" aria-label="East approach right-turn volume"></td>
           </tr>
           <tr>
-            <th scope="row">W<span class="sub">Eastbound</span><span class="sub lanes-label" id="layoutW"></span></th>
+            <th scope="row">West side<span class="sub">heading east</span><span class="sub lanes-label sym" id="layoutW"></span></th>
             <td><select data-lanes="W" aria-label="West approach number of lanes"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></td>
             <td><input type="number" data-approach="W" data-move="L" value="40" min="0" max="1500" step="10" aria-label="West approach left-turn volume"></td>
             <td><input type="number" data-approach="W" data-move="T" value="280" min="0" max="2500" step="10" aria-label="West approach through volume"></td>
@@ -310,8 +313,7 @@
       <p class="hint perf-note">
         <b>Wait</b> = the average time a car spends stopped or slowed at the light. The big letter is the grade, from
         <b>A</b> (under 10 s) to <b>F</b> (over 80 s, or more cars than the light can handle). <b>Line</b> = cars waiting now ·
-        the longest line so far. <b>Missed</b> = greens that ended with cars still waiting.
-        Each row is a group of lanes: L = left-turn lane, TR = straight and right-turn lanes, LTR = one shared lane.
+        the longest line so far. <b>Missed</b> = greens that ended with cars still waiting (out of all greens so far).
         The numbers restart whenever you change something.
         <span class="math-only"><b>HCM</b> = the same delay worked out with the Highway Capacity Manual formula instead of
         counted from the simulated cars. v = demand, c = capacity, v/c = how full the lane group is.</span>
@@ -322,17 +324,17 @@
     <section class="card full act-only-block">
       <div class="perf-head">
         <div>
-          <h2>Actuated controller</h2>
-          <p class="hint">What the sensor-driven controller has actually done since your last change<span class="math-only">, next to the expected
+          <h2>What the sensors did</h2>
+          <p class="hint">How the sensor-driven light has actually behaved since your last change<span class="math-only">, next to the expected
             values from the formulas (see “The math: actuated control”)</span>.</p>
         </div>
       </div>
       <div class="table-scroll"><table class="compare" id="actStats"></table></div>
       <p class="hint" id="actCycle"></p>
 
-      <h3 class="compare-title">Fixed-time vs. actuated</h3>
-      <p class="hint">Runs both kinds of light on exactly the same cars for a simulated hour, so the comparison is fair.
-        Fixed-time uses your greens; actuated uses them as its maximum greens.</p>
+      <h3 class="compare-title">Same timing every round vs. sensors</h3>
+      <p class="hint">Runs both kinds of light on exactly the same cars for a pretend hour, so the comparison is fair.
+        The fixed light uses your greens; the sensor light uses them as its longest greens.</p>
       <button id="compareControlBtn" class="btn primary" type="button">Compare</button>
       <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
       <div class="table-scroll"><table class="compare" id="controlCompare"></table></div>
@@ -340,31 +342,31 @@
 
     <!-- ===== Pedestrians and change intervals (Stage 10) ===== -->
     <section class="card full">
-      <h2>Pedestrians and change intervals</h2>
+      <h2>People crossing, and yellow lights</h2>
       <p class="hint">People walk up to each crosswalk, push the button, and cross when the white walking figure shows.
-        They cross alongside the straight-ahead traffic going the same way.</p>
+        They cross at the same time as the cars going straight in the same direction.</p>
 
       <div class="settings-grid">
-        <label>Walk <span class="sym">Walk</span><span class="unit">s</span>
+        <label>Walking figure shows for <span class="sym">Walk</span><span class="unit">s</span>
           <input type="number" data-pedsetting="walk" value="7" min="4" max="20" step="1"></label>
         <label>Walking speed <span class="sym">S<sub>p</sub></span><span class="unit">ft/s</span>
           <input type="number" data-pedsetting="speed" value="3.5" min="2.5" max="5" step="0.1"></label>
-        <label>North crosswalk<span class="unit">ped/h</span>
+        <label>North crosswalk<span class="unit">people/h</span>
           <input type="number" data-pedvolume="N" value="60" min="0" max="600" step="10"></label>
-        <label>East crosswalk<span class="unit">ped/h</span>
+        <label>East crosswalk<span class="unit">people/h</span>
           <input type="number" data-pedvolume="E" value="40" min="0" max="600" step="10"></label>
-        <label>South crosswalk<span class="unit">ped/h</span>
+        <label>South crosswalk<span class="unit">people/h</span>
           <input type="number" data-pedvolume="S" value="60" min="0" max="600" step="10"></label>
-        <label>West crosswalk<span class="unit">ped/h</span>
+        <label>West crosswalk<span class="unit">people/h</span>
           <input type="number" data-pedvolume="W" value="40" min="0" max="600" step="10"></label>
       </div>
 
-      <h3 class="compare-title">Pedestrian timing check</h3>
+      <h3 class="compare-title">Is there time to cross?</h3>
       <p class="hint">Someone who starts walking at the last moment must reach the far curb before the cross traffic gets
-        its green. That sets the shortest green a crossing can have. <span class="act-only-inline">Actuated: once someone pushes the
-        button, the green lasts at least that long.</span></p>
+        its green. That sets the shortest green a crossing can have. <span class="act-only-inline">With sensors, once someone
+        pushes the button, the green lasts at least that long.</span></p>
       <div class="table-scroll"><table class="compare" id="pedTimingTable"></table></div>
-      <button id="pedGreensBtn" class="btn fixed-only" type="button">Raise greens to the pedestrian minimum</button>
+      <button id="pedGreensBtn" class="btn fixed-only" type="button">Make the greens long enough to cross</button>
       <p class="status-text" id="pedStatus" aria-live="polite"></p>
 
       <div class="math-only">
@@ -374,18 +376,19 @@
       </div>
 
       <h3 class="compare-title">How long should yellow and all-red be?</h3>
-      <p class="hint">Recommended times from the speed limit and how far a car has to go to clear the intersection
-        (the ITE formulas). Faster roads and wider intersections need longer.</p>
+      <p class="hint">Yellow warns drivers the light is about to turn red. All-red is a short moment when every light is red,
+        so the last car can get across before anyone else goes. Faster roads and wider intersections need longer.
+        <span class="math-only">The recommended times come from the ITE formulas.</span></p>
       <div class="settings-grid">
         <label>N–S speed limit<span class="unit">mph</span>
           <input type="number" data-ite="speedNS" value="35" min="15" max="60" step="5"></label>
         <label>E–W speed limit<span class="unit">mph</span>
           <input type="number" data-ite="speedEW" value="30" min="15" max="60" step="5"></label>
-        <label>Grade <span class="sym">G</span><span class="unit">% (+ uphill)</span>
+        <label>Hill <span class="sym">G</span><span class="unit">% (+ uphill, − downhill)</span>
           <input type="number" data-ite="grade" value="0" min="-8" max="8" step="0.5"></label>
       </div>
       <div class="table-scroll"><table class="compare" id="iteTable"></table></div>
-      <button id="iteBtn" class="btn primary" type="button">Use ITE yellow and all-red</button>
+      <button id="iteBtn" class="btn primary" type="button">Use the recommended times</button>
       <button id="iteRestoreBtn" class="btn" type="button" hidden>Restore my values</button>
       <p class="status-text" id="iteStatus" aria-live="polite"></p>
       <p class="error" role="alert" hidden></p>
@@ -396,19 +399,20 @@
       <div class="perf-head">
         <div>
           <h2>Suggest timing</h2>
-          <p class="hint">Works out good green times from your traffic, using Webster’s method: busier movements get
-            more green. Yellow and all-red stay as you set them, because they're about safety, not traffic.</p>
+          <p class="hint">Works out good green times for your traffic, so drivers wait as little as possible: busier
+            directions get more green. Yellow and all-red stay as you set them, because they're about safety, not traffic.
+            <span class="math-only">It uses Webster’s method.</span></p>
         </div>
         <button id="suggestBtn" class="btn primary" type="button">Suggest timing</button>
       </div>
-      <p class="hint act-only-block"><b>Webster’s method is for fixed-time signals.</b> Switch Control to Fixed-time to use it.</p>
+      <p class="hint act-only-block"><b>This works for lights with the same timing every round.</b> Switch “Kind of light” back to use it.</p>
 
       <div id="websterOutput" hidden>
         <ol class="steps" id="websterSteps"></ol>
         <div id="websterNotes"></div>
 
         <h3 class="compare-title">Before vs. after</h3>
-        <p class="hint">Both timings run through exactly the same cars for a simulated hour, so the comparison is fair.
+        <p class="hint">Both timings run through exactly the same cars for a pretend hour, so the comparison is fair.
           Lower is better in every column.</p>
         <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
         <div class="table-scroll"><table class="compare" id="compareTable"></table></div>
@@ -441,15 +445,15 @@
       <div class="perf-head">
         <div>
           <h2>Most cars per hour</h2>
-          <p class="hint">How much traffic could this light handle? A few seconds are wasted every time the light changes, so a
-            <b>longer cycle</b> (one full round of greens) wastes less of the hour and moves <b>more cars</b>, but everyone
+          <p class="hint">How much traffic could this light handle? A few seconds are wasted every time the light changes, so
+            making <b>one full round of the light longer</b> wastes less of the hour and moves <b>more cars</b>, but everyone
             waits longer at the red. Turn up the traffic level to see where your timing stops keeping up.</p>
         </div>
       </div>
-      <p class="hint act-only-block"><b>This is for fixed-time signals.</b> Switch Control to Fixed-time to use it.</p>
+      <p class="hint act-only-block"><b>This works for lights with the same timing every round.</b> Switch “Kind of light” back to use it.</p>
       <div class="fixed-only">
         <div class="control-row">
-          <label>Longest cycle allowed
+          <label>Longest round allowed
             <input type="number" id="maxCycle" data-local="maxCycle" value="150" min="60" max="240" step="10" aria-label="Longest cycle allowed, seconds"> s
           </label>
           <button id="throughputBtn" class="btn primary" type="button">Find the most cars per hour</button>
@@ -466,7 +470,7 @@
           </details>
 
           <h3 class="compare-title">Check it in the simulation</h3>
-          <p class="hint">Runs 1 simulated hour (after a 10-minute warm-up) at the current traffic level, with the same random traffic for each timing.</p>
+          <p class="hint">Runs each timing for a pretend hour (after a 10-minute warm-up) at the current traffic level, with exactly the same cars each time.</p>
           <button id="tpMeasureBtn" class="btn" type="button">Run the check</button>
           <div class="table-scroll"><table class="compare" id="tpMeasure"></table></div>
           <p class="status-text" id="tpStatus" aria-live="polite"></p>
@@ -479,7 +483,7 @@
       <h2>Timing diagram</h2>
       <p class="hint">One full round of the light. The rows below show what drivers coming from each side see; the black line is “now”.
         <span class="math-only">Top: the ring-and-barrier diagram (blue = through phase, amber = left-turn phase; the double line is the barrier).</span></p>
-      <p class="hint act-only-block"><b>Actuated:</b> the diagram shows the <em>expected</em> average greens. Real greens change every cycle;
+      <p class="hint act-only-block"><b>With sensors</b> the diagram shows the <em>expected</em> average greens. Real greens change every round;
         the strip below shows what the controller has actually done in the last 3 minutes.</p>
       <div class="diagram" id="diagram"></div>
       <h3 class="sub-title act-only-block">What actually happened (last 3 minutes)</h3>
