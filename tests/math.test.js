@@ -950,3 +950,51 @@ test('Simulation: actuated pedestrian call holds the green', (t) => {
   t.equal('No WALK at the south crosswalk', Peds.signalAt(sim, 'S', 17), 'dw');
   t.equal('Pedestrian calls served by φ4', sim.ctrl.stats.phases[4].pedCalls, 2);
 });
+
+/* ===================== Most cars per hour (Stage 10b) ===================== */
+
+test('Throughput formulas: capacity multiple and cycle for a target v/c', (t) => {
+  // Defaults (two phases, one lane each): Y = 500/1900 + 350/1900 = 0.26316 + 0.18421 = 0.44737, L = 6 + 6 = 12 s
+  // C = 90: m = (1 − 12/90) / 0.44737 = 0.86667 / 0.44737 = 1.93725 → 1.93725 × 1600 = 3099.6 veh/h
+  // Longest possible cycle: m → 1 / 0.44737 = 2.23529
+  // Shortest cycle for X = 0.90: C = 12 × 0.9 / (0.9 − 0.44737) = 10.8 / 0.45263 = 23.86 s
+  const Y = 850 / 1900, L = 12;
+  t.close('m at C = 90', Throughput.capacityMultiplier(Y, L, 90), 1.93725, 0.00001);
+  t.close('Cars per hour at C = 90', 1600 * Throughput.capacityMultiplier(Y, L, 90), 3099.6, 0.1);
+  t.close('Upper limit 1 / Y', Throughput.maxMultiplier(Y), 2.23529, 0.00001);
+  t.close('Cycle for X = 0.90', Throughput.cycleForX(Y, L, 0.9), 23.86, 0.01);
+  t.equal('No cycle if X ≤ Y', Throughput.cycleForX(Y, L, 0.4), Infinity);
+});
+
+test('Throughput of a timing plan at a chosen cycle', (t) => {
+  // Webster split at C = 90: C − L = 78 s of effective green
+  //   φ2: 78 × 0.26316 / 0.44737 = 45.88 → G = 46;  φ8: 78 × 0.18421 / 0.44737 = 32.12 → G = 32
+  //   φ6 fills barrier 1 (46), φ4 fills barrier 2 (32). C = 46 + 6 + 32 + 6 = 90 s
+  // Busiest lane group: W, c = 1900 × 32 / 90 = 675.6, X = 350 / 675.6 = 0.51809
+  //   m = 1 / 0.51809 = 1.93016 → 1600 × 1.93016 = 3088.3 veh/h
+  //   (a little below 3099.6 because the greens are rounded to whole seconds)
+  const s = defaultSettings();
+  const w = Throughput.timingForCycle(s, 90);
+  t.equal('φ2 green', w.finalTiming[2].green, 46);
+  t.equal('φ8 green', w.finalTiming[8].green, 32);
+  const ev = Throughput.evaluate(s, w.finalTiming);
+  t.equal('Cycle', ev.C, 90);
+  t.equal('Busiest lane group', ev.worst, 'W LTR');
+  t.close('X max', ev.Xmax, 0.51809, 0.00001);
+  t.close('Cars per hour at capacity', ev.throughput, 3088.3, 0.1);
+});
+
+test('Most cars per hour: the longest allowed cycle, at the cost of delay', (t) => {
+  // Up to 150 s, the most cars per hour is at 150 s:
+  //   C − L = 138: φ2 138 × 0.58824 = 81.18 → 81; φ8 138 × 0.41176 = 56.82 → 57; C = 81 + 6 + 57 + 6 = 150
+  //   N: c = 1900 × 81 / 150 = 1026, X = 500 / 1026 = 0.48733 (busiest)
+  //   m = 2.05200 → 1600 × 2.05200 = 3283.2 veh/h
+  // Delay at today's traffic is higher than at 90 s (it grows with the cycle).
+  const s = defaultSettings();
+  const o = Throughput.optimize(s, 150);
+  t.equal('Best cycle', o.best.C, 150);
+  t.equal('Busiest lane group', o.best.worst, 'N LTR');
+  t.close('Cars per hour', o.best.throughput, 3283.2, 0.1);
+  t.ok('More delay than at 90 s', o.best.delay > Throughput.evaluate(s, Throughput.timingForCycle(s, 90).finalTiming).delay);
+  t.equal('Shortest cycle tried is enough for X ≤ 0.90', o.enough.C, 40);
+});
