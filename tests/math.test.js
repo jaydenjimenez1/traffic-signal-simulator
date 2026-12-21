@@ -670,3 +670,153 @@ test('Webster with a protected left (critical ring per barrier)', (t) => {
   t.equal('Final cycle', r.finalCycle, 76);
   t.close('X_c', r.Xc, 0.7733, 0.0001);
 });
+
+/* ===================== Actuated control (Stage 9) ===================== */
+
+// Stage 9 example settings: the defaults, run by an actuated controller.
+// Minimum greens: 10 s for through phases, 5 s for left phases.
+// Maximum greens: the Green column (30 s N–S, 25 s E–W). Passage time 3 s.
+function actuatedSettings(demand = {}, leftTurns = {}) {
+  const s = stage8Settings(demand, leftTurns);
+  s.control = 'actuated';
+  s.passageTime = 3;
+  for (const p of [2, 4, 6, 8]) s.timing[p].minGreen = 10;
+  for (const p of [1, 3, 5, 7]) s.timing[p].minGreen = 5;
+  return s;
+}
+
+// A simulation with no random traffic, so vehicles can be placed by hand.
+function emptyActuatedSim(demand = {}, leftTurns = {}) {
+  const s = actuatedSettings(demand, leftTurns);
+  for (const id of ['N', 'S', 'E', 'W']) { s.demand[id].L = 0; s.demand[id].T = 0; s.demand[id].R = 0; }
+  const sim = Traffic.createSimulation(s);
+  let nextId = 7000;
+  const place = (id, laneIndex, move, arrive) => {
+    const v = { id: nextId++, arrive, depart: null, move, lane: laneIndex };
+    sim.approaches.find((a) => a.approach.id === id).lanes[laneIndex].vehicles.push(v);
+    return v;
+  };
+  const run = (until) => { for (let time = 0.5; time <= until; time += 0.5) Traffic.advance(sim, time); };
+  const greens = (p) => sim.ctrl.history.filter((h) => h.interval === 'green' && h.phase === p);
+  return { sim, place, run, greens };
+}
+
+test('Actuated formulas: gap-out, extension, queue, expected green', (t) => {
+  // q = 0.2 veh/s, PT = 3 s:
+  //   P(gap > PT) = e^(−0.2 × 3) = e^(−0.6) = 0.54881
+  //   E[ext] = (e^0.6 − 1) / 0.2 = (1.82212 − 1) / 0.2 = 4.1106 s
+  //   no traffic: E[ext] = PT = 3 s
+  t.close('P(gap > PT)', Actuated.gapOutProbability(0.2, 3), 0.54881, 0.00001);
+  t.close('E[ext]', Actuated.expectedExtension(0.2, 3), 4.1106, 0.0001);
+  t.close('E[ext] with no traffic', Actuated.expectedExtension(0, 3), 3, 1e-12);
+  // Queue: v = 500, s = 1900, r = 40 s → g_s = 500 × 40 / (1900 − 500) = 14.286 s
+  t.close('g_s', Actuated.queueServiceTime(500, 1900, 40), 14.286, 0.001);
+  // Expected green: q = 500/3600 = 0.13889 → E[ext] = (e^0.41667 − 1) / 0.13889 = 3.7217 s
+  //   G = l1 + g_s + E[ext] = 2 + 14.286 + 3.722 = 20.007 s (between 10 and 30)
+  const base = { v: 500, s: 1900, r: 40, q: 500 / 3600, PT: 3, l1: 2, Gmin: 10, Gmax: 30 };
+  const g = Actuated.phaseGreen(base);
+  t.close('E[ext] at 500 veh/h', g.ext, 3.7217, 0.0001);
+  t.close('Expected green', g.G, 20.007, 0.001);
+  t.equal('Not limited', g.limit, null);
+  // Same with G_max = 15 → maxes out at 15
+  const gmax = Actuated.phaseGreen({ ...base, Gmax: 15 });
+  t.close('Max-out', gmax.G, 15, 1e-12);
+  t.equal('Limited by max', gmax.limit, 'max');
+  // Light traffic, v = 50: g_s = 50 × 40 / 1850 = 1.081; E[ext] = (e^0.041667 − 1) / 0.013889 = 3.063
+  //   raw = 2 + 1.081 + 3.063 = 6.144 → raised to G_min = 10
+  const gmin = Actuated.phaseGreen({ ...base, v: 50, q: 50 / 3600 });
+  t.close('Light traffic raw green', gmin.raw, 6.144, 0.001);
+  t.equal('Limited by min', gmin.limit, 'min');
+});
+
+test('HCM incremental-delay factor k for actuated control', (t) => {
+  // k_min = 0.11 for a 3.0 s unit extension; 0.095 halfway between 2.5 (0.08) and 3.0 (0.11)
+  // X = 0.4 → k = k_min = 0.11
+  // X = 0.75 → k = (1 − 2 × 0.11)(0.75 − 0.5) + 0.11 = 0.78 × 0.25 + 0.11 = 0.305
+  // X = 1.2 → k = 0.5 (same as fixed-time)
+  t.close('k_min(3.0)', Performance.actuatedKmin(3), 0.11, 1e-12);
+  t.close('k_min(2.75)', Performance.actuatedKmin(2.75), 0.095, 1e-12);
+  t.close('k at X = 0.4', Performance.actuatedK(0.4, 3), 0.11, 1e-12);
+  t.close('k at X = 0.75', Performance.actuatedK(0.75, 3), 0.305, 1e-12);
+  t.close('k at X = 1.2', Performance.actuatedK(1.2, 3), 0.5, 1e-12);
+  // Example: c = 1000, X = 0.75, T = 0.25:
+  //   d2 = 900 × 0.25 × [(−0.25) + √(0.0625 + 8 × 0.305 × 0.75 / 250)] = 225 × [−0.25 + √0.06982] = 225 × 0.014236 = 3.203 s
+  //   (with k = 0.5 it would be 225 × [−0.25 + √0.0745] = 5.164 s)
+  t.close('d2 with actuated k', Performance.incrementalDelay(0.75, 1000, { k: 0.305 }), 3.203, 0.001);
+});
+
+test('Expected actuated greens: the cycle settles where every green fits its own red', (t) => {
+  // Defaults: one through lane per approach, all lefts permitted, G_min 10, G_max 30/25, PT 3.
+  // Repeating the formulas converges to G2 = G6 = 14.068, G4 = G8 = 11.370 s,
+  // C = (14.068 + 6) + (11.370 + 6) = 37.438 s. Check that this really is consistent:
+  //   N (φ2): g = 14.068, r = 37.438 − 14.068 = 23.370
+  //     g_s = 500 × 23.370 / 1400 = 8.346; E[ext] = 3.722 → G = 2 + 8.346 + 3.722 = 14.068 ✓
+  //   S (φ6): g_s = 450 × 23.370 / 1450 = 7.253; E[ext] = (e^0.375 − 1)/0.125 = 3.640 → 12.893,
+  //     shorter than ring 1, so φ6 rests in green until the barrier (14.068)
+  //   E (φ4): r = 37.438 − 11.370 = 26.068; g_s = 300 × 26.068 / 1600 = 4.888;
+  //     E[ext] = (e^0.25 − 1)/0.08333 = 3.408 → 10.296 (ring 2 is longer)
+  //   W (φ8): g_s = 350 × 26.068 / 1550 = 5.886; E[ext] = 3.483 → G = 11.370 ✓
+  const r = Actuated.estimate(actuatedSettings());
+  t.close('C', r.C, 37.438, 0.001);
+  t.close('G2', r.timing[2].green, 14.068, 0.001);
+  t.close('G8', r.timing[8].green, 11.370, 0.001);
+  t.close('φ2 red', r.phases[2].r, 23.370, 0.001);
+  t.close('φ2 g_s', r.phases[2].g_s, 8.346, 0.001);
+  t.close('φ6 own green before resting', r.phases[6].raw, 12.893, 0.001);
+  t.close('φ4 own green before resting', r.phases[4].raw, 10.296, 0.001);
+  t.close('φ6 shown green (rests until the barrier)', r.plan.phases[6].green, 14.068, 0.001);
+});
+
+test('Simulation: a green gaps out after PT with no vehicle', (t) => {
+  // 5 N through vehicles wait at t = 0. φ2 opens at 0; they cross at
+  //   2, 3.895, 5.789, 7.684, 9.579 (1.8947 s apart).
+  // Last actuation 9.579 → gap-out at max(G_min = 10, 9.579 + 3) = 12.579.
+  // φ6 (S, empty) reaches its minimum at 10 and rests until φ2 is done.
+  // Barrier at 12.579 → E–W greens start after 4 + 2 = 6 s: 18.579.
+  // Nobody comes on E–W except one car at 20 → it crosses at 18.579 + 2 = 20.579.
+  // E–W gap out at their minimum: 18.579 + 10 = 28.579 (20.579 + 3 is earlier).
+  // Next N–S green: 28.579 + 6 = 34.579.
+  const { place, run, greens } = emptyActuatedSim();
+  const vs = [0, 0.01, 0.02, 0.03, 0.04].map((a) => place('N', 0, 'T', a));
+  const e = place('E', 0, 'T', 20);
+  run(60);
+  t.close('5th vehicle', vs[4].depart, 9.579, 0.001);
+  t.close('φ2 gaps out', greens(2)[0].end, 12.579, 0.001);
+  t.close('φ6 ends with φ2 (barrier)', greens(6)[0].end, 12.579, 0.001);
+  t.close('φ4 starts', greens(4)[0].start, 18.579, 0.001);
+  t.close('East car crosses', e.depart, 20.579, 0.001);
+  t.close('φ4 ends at its minimum', greens(4)[0].end, 28.579, 0.001);
+  t.close('Next φ2', greens(2)[1].start, 34.579, 0.001);
+});
+
+test('Simulation: a green maxes out at G_max', (t) => {
+  // 20 N vehicles at t = 0. They keep crossing every 1.8947 s, so φ2 never gaps out:
+  // it maxes out at G_max = 30. Effective green ends at 30 + 2 = 32, so the 16th
+  // vehicle (2 + 15 × 1.8947 = 30.421) is the last one; the 17th waits.
+  // E–W: empty → 10 s minimum, 36 → 46; next φ2 at 46 + 6 = 52 → the 17th crosses at 54.
+  const { sim, place, run, greens } = emptyActuatedSim();
+  const q = [];
+  for (let k = 0; k < 20; k++) q.push(place('N', 0, 'T', 0.01 * k));
+  run(60);
+  t.close('φ2 ends at the max', greens(2)[0].end, 30, 1e-9);
+  t.close('16th vehicle', q[15].depart, 30.421, 0.001);
+  t.close('17th vehicle, next green', q[16].depart, 54, 1e-9);
+  t.equal('Counted as a max-out', sim.ctrl.stats.phases[2].maxOuts, 1);
+});
+
+test('Simulation: a left phase with nobody waiting is skipped', (t) => {
+  // N left protected, leading (φ5 before φ6). Nobody is waiting at t = 0, so φ5 is
+  // skipped and φ6 starts at 0. Empty intersection: every green runs its 10 s minimum.
+  // Cycle: N–S 0–10, E–W 16–26, next N–S at 32.
+  // A left-turner arrives at 5 (too late for this cycle). At 32 φ5 runs: 5 s minimum,
+  // 32–37; the car crosses at 32 + 2 = 34. φ6 follows after 3 + 1 = 4 s: 41.
+  const { sim, place, run, greens } = emptyActuatedSim({ N: { lanes: 2, L: 0, T: 0, R: 0 } }, { N: { mode: 'protected', lag: false } });
+  const left = place('N', 0, 'L', 5);
+  run(70);
+  t.close('First φ6 starts at once', greens(6)[0].start, 0, 1e-9);
+  t.close('φ5 runs in the next cycle', greens(5)[0].start, 32, 1e-9);
+  t.close('Left-turner crosses', left.depart, 34, 1e-9);
+  t.close('φ5 ends at its minimum', greens(5)[0].end, 37, 1e-9);
+  t.close('φ6 after φ5', greens(6)[1].start, 41, 1e-9);
+  t.ok('φ5 was skipped at least once', sim.ctrl.stats.phases[5].skips >= 1);
+});
