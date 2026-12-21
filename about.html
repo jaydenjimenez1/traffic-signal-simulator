@@ -191,7 +191,13 @@
           ring holds both rings (the other one rests in green), which the formula doesn't count. With the default
           settings and pedestrians, the measured average cycle is 54.0 s against 51.3 s expected.</li>
         <li><b>Constant demand.</b> The arrival rate doesn’t change during the run (no peak hour factor or
-          time-of-day variation).</li>
+          time-of-day variation). The traffic level slider scales every volume by the same amount, so the mix of
+          movements stays the same.</li>
+        <li><b>“Most cars per hour” assumes the same traffic mix.</b> It asks how far every volume could grow, all by the
+          same percentage, before the busiest lane group reaches v/c = 1. It uses Webster’s green split for each cycle
+          length, so it doesn’t search other splits, phase orders or left-turn modes. The longest cycle always carries
+          the most in this model (lost time is a smaller share of the hour); real signals cap the cycle because of long
+          waits, longer queues that spill back, and drivers who give up on the left-turn bay. Fixed-time only.</li>
       </ul>
     </section>
 
@@ -329,6 +335,17 @@
         </tbody>
       </table>
 
+      <h3>Most cars per hour</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>m = 1 / X<sub>c</sub> = (1 − L / C) / Y</th><td>How many times today’s traffic (same mix) the timing carries at v/c = 1.
+            On the page, m = 1 / X<sub>max</sub>, the busiest lane group’s real v/c</td></tr>
+          <tr><th>V<sub>max</sub> = m · V</th><td>Most cars per hour; V = total volume now</td></tr>
+          <tr><th>m → 1 / Y as C → ∞</th><td>The most any cycle length could carry</td></tr>
+          <tr><th>C = L · X / (X − Y)</th><td>Shortest cycle that keeps the critical v/c at X (0.90 on the page)</td></tr>
+        </tbody>
+      </table>
+
       <h3>Symbols</h3>
       <p class="symbols">
         <i>G</i>, <i>Y</i>, <i>AR</i>: green, yellow, all-red (s) ·
@@ -364,7 +381,13 @@
           consistent cycle, and simulated greens that gap out, max out, and skip an empty left-turn phase;
           and Stage 10: the ITE yellow and all-red (including a grade), pedestrian clearance, flashing DON'T WALK and
           minimum green, the expected green with pedestrian calls, pedestrian delay and LOS, and simulated pedestrians
-          on fixed-time WALK and on an actuated push-button call that holds the green.</li>
+          on fixed-time WALK and on an actuated push-button call that holds the green;
+          and Stage 10b: the capacity multiple, the cycle for a target v/c, the cars per hour of a timing plan at a
+          chosen cycle, and the cycle with the most cars per hour.</li>
+        <li>Stage 10b check, default page settings at a traffic level of 180% (3,474 veh/h arriving), 1 simulated hour after a
+          10-minute warm-up, same random traffic: the page’s timing (C = 79 s) let 3,136 cars cross and left 320 waiting;
+          Webster’s cycle (140 s) let 3,365 cross with 68 waiting; the most-cars-per-hour cycle (95 s, X<sub>max</sub> = 0.99)
+          let 3,389 cross with 45 waiting.</li>
         <li>Stage 10 check, default settings with 40–60 ped/h per crosswalk over 4 simulated hours. Fixed-time (C = 79 s): measured
           pedestrian delay 31.9–35.8 s against 32.8 s from the HCM formula. Actuated: 24.2–27.1 s measured against 19.1 s from the
           formula, which assumes WALK every cycle; with push buttons, WALK only comes if someone is already waiting when the green starts.</li>

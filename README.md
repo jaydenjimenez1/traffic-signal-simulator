@@ -28,6 +28,9 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - Live performance per lane group: queue, measured delay, HCM control delay, capacity, v/c, LOS A–F, cycle failures
 - Webster's optimum cycle length and green split for ring-and-barrier timing (critical ring per barrier),
   explained step by step, with a before/after comparison
+- A traffic level slider (25–250%) that scales every volume at once, and shows how far your timing can go
+- "Most cars per hour": tries every cycle length, charts cars per hour against delay, marks the least-delay
+  and most-cars cycles, applies one with a click, and checks them in the simulation
 - A ring-and-barrier diagram and a per-approach timing diagram with a live cursor
 - Every formula shown with your numbers plugged in and every variable defined
 - [Automated tests](tests/) that check the math against hand-calculated values
@@ -58,11 +61,12 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/pedestrians.js` | ITE yellow and all-red, pedestrian timing (WALK, FDW, minimum green), pedestrian delay, and pedestrians in the simulation |
 | `js/actuated.js` | Actuated control: expected-green formulas and the controller (gap-out, max-out, skips) |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
+| `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions

@@ -211,6 +211,13 @@
         with 2 or more, the first is a left-turn lane and the last is shared through/right.
         Choose how left turns are controlled under “Signal timing”.</p>
 
+      <div class="level-row">
+        <label for="trafficLevel">Traffic level</label>
+        <input type="range" id="trafficLevel" min="25" max="250" step="5" value="100" aria-describedby="levelNote">
+        <output id="trafficLevelOut" for="trafficLevel">100%</output>
+      </div>
+      <p class="hint" id="levelNote">Scales every volume below at once (100% = the volumes as you typed them).</p>
+
       <table class="timing-table demand-table">
         <thead>
           <tr>
@@ -405,6 +412,45 @@
       </div>
     </section>
 
+    <!-- ===== Most cars per hour (Stage 10b) ===== -->
+    <section class="card full">
+      <div class="perf-head">
+        <div>
+          <h2>Most cars per hour</h2>
+          <p class="hint">How much traffic could this intersection carry, and which cycle carries the most?
+            Every phase change wastes some time (lost time), so a <b>longer cycle</b> wastes a smaller share of the hour and moves
+            <b>more cars</b>, but everyone waits longer at the red. Each cycle length here uses Webster’s green split, so every critical
+            lane group is equally busy. Turn up the traffic level to see where your timing stops keeping up.</p>
+        </div>
+      </div>
+      <p class="hint act-only-block"><b>This is for fixed-time signals.</b> Switch Control to Fixed-time to use it.</p>
+      <div class="fixed-only">
+        <div class="control-row">
+          <label>Longest cycle allowed
+            <input type="number" id="maxCycle" data-local="maxCycle" value="150" min="60" max="240" step="10" aria-label="Longest cycle allowed, seconds"> s
+          </label>
+          <button id="throughputBtn" class="btn primary" type="button">Find the most cars per hour</button>
+        </div>
+        <p class="error" role="alert" hidden></p>
+        <div id="throughputOutput" hidden>
+          <div class="tp-charts" id="tpCharts"></div>
+          <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
+          <div class="table-scroll"><table class="compare" id="tpTable"></table></div>
+          <p class="hint" id="tpNote"></p>
+          <details class="tp-numbers">
+            <summary>Show every cycle tried</summary>
+            <div class="table-scroll"><table class="compare" id="tpAll"></table></div>
+          </details>
+
+          <h3 class="compare-title">Check it in the simulation</h3>
+          <p class="hint">Runs 1 simulated hour (after a 10-minute warm-up) at the current traffic level, with the same random traffic for each timing.</p>
+          <button id="tpMeasureBtn" class="btn" type="button">Run the check</button>
+          <div class="table-scroll"><table class="compare" id="tpMeasure"></table></div>
+          <p class="status-text" id="tpStatus" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== Timing diagram ===== -->
     <section class="card full">
       <h2>Timing diagram</h2>
@@ -533,6 +579,43 @@
           <tr><th>g<sub>s</sub></th><td>Time to serve the queue that built up during the red</td><td>s</td></tr>
           <tr><th>E[ext]</th><td>Expected time from the queue clearing until a gap-out</td><td>s</td></tr>
           <tr><th>k, k<sub>min</sub></th><td>Incremental delay factor; k<sub>min</sub> = 0.04, 0.08, 0.11, 0.13, 0.15, 0.19, 0.23 for PT = 2.0, 2.5 … 5.0 s</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card full math fixed-only-block">
+      <h2>The math: most cars per hour</h2>
+      <p class="hint">With the green split so that every critical lane group has the same v/c ratio:</p>
+
+      <div class="formula-block">
+        <h3>Critical v/c ratio</h3>
+        <p class="formula">X<sub>c</sub> = Y · C / (C − L)</p>
+        <p class="plugged" id="fXc"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>How many times today’s traffic fits</h3>
+        <p class="formula">m = 1 / X<sub>c</sub> = (1 − L / C) / Y &nbsp;·&nbsp; V<sub>max</sub> = m · V</p>
+        <p class="plugged" id="fM"></p>
+        <p class="note">As C gets very long, m approaches 1 / Y: no cycle length can do better. On the page the result uses the
+          busiest lane group’s real v/c (1 / X<sub>max</sub>), which also counts the rounding of greens and the non-critical lane groups.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Shortest cycle that keeps v/c at a target</h3>
+        <p class="formula">C = L · X / (X − Y)</p>
+        <p class="plugged" id="fCx"></p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>Y</th><td>Sum of the critical flow ratios (Webster’s method, Step 3)</td><td>—</td></tr>
+          <tr><th>L</th><td>Lost time per cycle along the critical path</td><td>s</td></tr>
+          <tr><th>C</th><td>Cycle length</td><td>s</td></tr>
+          <tr><th>X<sub>c</sub>, X<sub>max</sub></th><td>Critical v/c ratio; the largest v/c of any lane group</td><td>—</td></tr>
+          <tr><th>m</th><td>Capacity multiple: how many times today’s traffic (same mix) fits before a lane group is full</td><td>—</td></tr>
+          <tr><th>V, V<sub>max</sub></th><td>Total volume today, and the most cars per hour this timing can carry</td><td>veh/h</td></tr>
         </tbody>
       </table>
     </section>
@@ -880,6 +963,7 @@
   <script src="js/pedestrians.js"></script>
   <script src="js/actuated.js"></script>
   <script src="js/webster.js"></script>
+  <script src="js/throughput.js"></script>
   <script src="js/draw.js"></script>
   <script src="js/app.js"></script>
 </body>
