@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic Signal Timing Simulator</title>
-  <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection with multiple lanes, turning movements and permitted left turns.">
+  <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection with multiple lanes, turning movements, NEMA ring-and-barrier phasing and protected or permitted left turns.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="wrap header-row">
       <div>
         <h1>Traffic Signal Timing Simulator</h1>
-        <p class="tagline">A two-phase, fixed-time signal at a four-way intersection, with lanes, turning traffic and random arrivals</p>
+        <p class="tagline">A fixed-time, ring-and-barrier signal at a four-way intersection, with lanes, protected or permitted left turns and random arrivals</p>
       </div>
       <nav class="site-nav" aria-label="Site">
         <a href="./" aria-current="page">Simulator</a>
@@ -45,9 +45,10 @@
     <!-- ===== Timing inputs ===== -->
     <section class="card controls-card">
       <h2>Signal timing</h2>
-      <p class="hint">Times in seconds. Changes take effect right away.</p>
+      <p class="hint">Times in seconds. Changes take effect right away. Phases are numbered the
+        standard NEMA way. Dimmed rows are left-turn phases that don't run, because that left turn is permitted.</p>
 
-      <table class="timing-table">
+      <table class="timing-table phase-table">
         <thead>
           <tr>
             <th scope="col">Phase</th>
@@ -57,27 +58,126 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <th scope="row">1<span class="sub">N–S</span></th>
-            <td><input type="number" data-phase="0" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 1 green time"></td>
-            <td><input type="number" data-phase="0" data-field="yellow" value="4"  min="3" max="6"   step="0.5" aria-label="Phase 1 yellow time"></td>
-            <td><input type="number" data-phase="0" data-field="allRed" value="2"  min="0" max="6"   step="0.5" aria-label="Phase 1 all-red time"></td>
+          <tr class="barrier-row"><th colspan="4">Barrier 1 · north–south</th></tr>
+          <tr data-row-phase="1">
+            <th scope="row">φ1<span class="sub">NB left · ring 1</span></th>
+            <td><input type="number" data-phase="1" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 1 green time"></td>
+            <td><input type="number" data-phase="1" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 1 yellow time"></td>
+            <td><input type="number" data-phase="1" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 1 all-red time"></td>
           </tr>
-          <tr>
-            <th scope="row">2<span class="sub">E–W</span></th>
-            <td><input type="number" data-phase="1" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 2 green time"></td>
-            <td><input type="number" data-phase="1" data-field="yellow" value="4"  min="3" max="6"   step="0.5" aria-label="Phase 2 yellow time"></td>
-            <td><input type="number" data-phase="1" data-field="allRed" value="2"  min="0" max="6"   step="0.5" aria-label="Phase 2 all-red time"></td>
+          <tr data-row-phase="2">
+            <th scope="row">φ2<span class="sub">SB through · ring 1</span></th>
+            <td><input type="number" data-phase="2" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 2 green time"></td>
+            <td><input type="number" data-phase="2" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 2 yellow time"></td>
+            <td><input type="number" data-phase="2" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 2 all-red time"></td>
+          </tr>
+          <tr data-row-phase="5">
+            <th scope="row">φ5<span class="sub">SB left · ring 2</span></th>
+            <td><input type="number" data-phase="5" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 5 green time"></td>
+            <td><input type="number" data-phase="5" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 5 yellow time"></td>
+            <td><input type="number" data-phase="5" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 5 all-red time"></td>
+          </tr>
+          <tr data-row-phase="6">
+            <th scope="row">φ6<span class="sub">NB through · ring 2</span></th>
+            <td><input type="number" data-phase="6" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 6 green time"></td>
+            <td><input type="number" data-phase="6" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 6 yellow time"></td>
+            <td><input type="number" data-phase="6" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 6 all-red time"></td>
+          </tr>
+          <tr class="barrier-row"><th colspan="4">Barrier 2 · east–west</th></tr>
+          <tr data-row-phase="3">
+            <th scope="row">φ3<span class="sub">EB left · ring 1</span></th>
+            <td><input type="number" data-phase="3" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 3 green time"></td>
+            <td><input type="number" data-phase="3" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 3 yellow time"></td>
+            <td><input type="number" data-phase="3" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 3 all-red time"></td>
+          </tr>
+          <tr data-row-phase="4">
+            <th scope="row">φ4<span class="sub">WB through · ring 1</span></th>
+            <td><input type="number" data-phase="4" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 4 green time"></td>
+            <td><input type="number" data-phase="4" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 4 yellow time"></td>
+            <td><input type="number" data-phase="4" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 4 all-red time"></td>
+          </tr>
+          <tr data-row-phase="7">
+            <th scope="row">φ7<span class="sub">WB left · ring 2</span></th>
+            <td><input type="number" data-phase="7" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 7 green time"></td>
+            <td><input type="number" data-phase="7" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 7 yellow time"></td>
+            <td><input type="number" data-phase="7" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 7 all-red time"></td>
+          </tr>
+          <tr data-row-phase="8">
+            <th scope="row">φ8<span class="sub">EB through · ring 2</span></th>
+            <td><input type="number" data-phase="8" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 8 green time"></td>
+            <td><input type="number" data-phase="8" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 8 yellow time"></td>
+            <td><input type="number" data-phase="8" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 8 all-red time"></td>
           </tr>
         </tbody>
       </table>
       <p class="error" role="alert" hidden></p>
 
+      <h3 class="sub-title">Left turns</h3>
+      <p class="hint">Protected = only on a green arrow. Protected + permitted = green arrow, then a
+        flashing yellow arrow (turn after yielding). A protected left needs its own lane (2+ lanes).
+        Lead = the arrow comes before the through green; lag = after it.</p>
+      <table class="timing-table left-table">
+        <thead>
+          <tr><th scope="col">Approach</th><th scope="col">Treatment</th><th scope="col">Order</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">N<span class="sub">SB left · φ5</span></th>
+            <td><select data-leftmode="N" aria-label="North approach left-turn treatment">
+              <option value="permitted">Permitted</option>
+              <option value="protected">Protected</option>
+              <option value="protperm" selected>Protected + permitted</option>
+            </select></td>
+            <td><select data-leftlag="N" aria-label="North approach left-turn phase order">
+              <option value="lead" selected>Lead</option>
+              <option value="lag">Lag</option>
+            </select></td>
+          </tr>
+          <tr>
+            <th scope="row">S<span class="sub">NB left · φ1</span></th>
+            <td><select data-leftmode="S" aria-label="South approach left-turn treatment">
+              <option value="permitted">Permitted</option>
+              <option value="protected">Protected</option>
+              <option value="protperm" selected>Protected + permitted</option>
+            </select></td>
+            <td><select data-leftlag="S" aria-label="South approach left-turn phase order">
+              <option value="lead" selected>Lead</option>
+              <option value="lag">Lag</option>
+            </select></td>
+          </tr>
+          <tr>
+            <th scope="row">E<span class="sub">WB left · φ7</span></th>
+            <td><select data-leftmode="E" aria-label="East approach left-turn treatment">
+              <option value="permitted" selected>Permitted</option>
+              <option value="protected">Protected</option>
+              <option value="protperm">Protected + permitted</option>
+            </select></td>
+            <td><select data-leftlag="E" aria-label="East approach left-turn phase order">
+              <option value="lead" selected>Lead</option>
+              <option value="lag">Lag</option>
+            </select></td>
+          </tr>
+          <tr>
+            <th scope="row">W<span class="sub">EB left · φ3</span></th>
+            <td><select data-leftmode="W" aria-label="West approach left-turn treatment">
+              <option value="permitted" selected>Permitted</option>
+              <option value="protected">Protected</option>
+              <option value="protperm">Protected + permitted</option>
+            </select></td>
+            <td><select data-leftlag="W" aria-label="West approach left-turn phase order">
+              <option value="lead" selected>Lead</option>
+              <option value="lag">Lag</option>
+            </select></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="hint" id="leftNote"></p>
+
       <dl class="status">
-        <div><dt>Active phase</dt><dd id="stPhase">–</dd></div>
-        <div><dt>Interval</dt><dd id="stInterval">–</dd></div>
-        <div><dt>Time left in interval</dt><dd id="stRemaining">–</dd></div>
+        <div><dt>Barrier</dt><dd id="stBarrier">–</dd></div>
         <div><dt>Time in cycle</dt><dd id="stCycle">–</dd></div>
+        <div><dt>Ring 1</dt><dd id="stRing1">–</dd></div>
+        <div><dt>Ring 2</dt><dd id="stRing2">–</dd></div>
       </dl>
     </section>
 
@@ -86,7 +186,7 @@
       <h2>Traffic</h2>
       <p class="hint">Volumes are average arrival rates in veh/h. Lanes count from the center line:
         with 2 or more, the first is a left-turn lane and the last is shared through/right.
-        Left turns are permitted (they yield to oncoming traffic).</p>
+        Choose how left turns are controlled under “Signal timing”.</p>
 
       <table class="timing-table demand-table">
         <thead>
@@ -197,10 +297,11 @@
         <table class="vars">
           <tbody>
             <tr><th>y</th><td>Flow ratio of a lane group: its volume as a share of its adjusted saturation flow s</td><td>—</td></tr>
-            <tr><th>y<sub>i</sub></th><td>Critical flow ratio of phase i: the largest y among the lane groups that move in that phase</td><td>—</td></tr>
-            <tr><th>Y</th><td>Sum of the critical flow ratios for all phases</td><td>—</td></tr>
+            <tr><th>y<sub>i</sub></th><td>Flow ratio of phase i: the largest y among the lane groups that move in that phase</td><td>—</td></tr>
+            <tr><th>Y<sub>ring</sub></th><td>Sum of the y of one ring's phases within a barrier; the ring with the larger sum is critical</td><td>—</td></tr>
+            <tr><th>Y</th><td>Sum of the flow ratios of the critical phases (critical ring of each barrier)</td><td>—</td></tr>
             <tr><th>t<sub>L,i</sub></th><td>Lost time of phase i = l<sub>1</sub> + l<sub>2</sub></td><td>s</td></tr>
-            <tr><th>L</th><td>Total lost time per cycle: time no approach can use at saturation flow</td><td>s</td></tr>
+            <tr><th>L</th><td>Total lost time of the critical phases: time no critical movement can use at saturation flow</td><td>s</td></tr>
             <tr><th>C<sub>o</sub></th><td>Webster’s optimum cycle length (minimizes delay)</td><td>s</td></tr>
             <tr><th>C − L</th><td>Total effective green available to share between phases</td><td>s</td></tr>
             <tr><th>X<sub>c</sub></th><td>Critical v/c ratio of the intersection</td><td>—</td></tr>
@@ -212,12 +313,14 @@
     <!-- ===== Timing diagram ===== -->
     <section class="card full">
       <h2>Timing diagram</h2>
-      <p class="hint">What each approach sees over one cycle. The black line is “now”.</p>
+      <p class="hint">Top: the ring-and-barrier diagram (blue = through phase, amber = left-turn phase; the double line is the barrier).
+        Below: what drivers on each approach see over one cycle. The black line is “now”.</p>
       <div class="diagram" id="diagram"></div>
       <div class="legend">
         <span><i class="sw green"></i>Green</span>
         <span><i class="sw yellow"></i>Yellow</span>
         <span><i class="sw red"></i>Red</span>
+        <span><i class="sw flash"></i>Flashing yellow arrow</span>
       </div>
     </section>
 
@@ -232,9 +335,17 @@
       </div>
 
       <div class="formula-block">
-        <h3>Cycle length</h3>
-        <p class="formula">C = Σ S<sub>i</sub> = Σ (G<sub>i</sub> + Y<sub>i</sub> + AR<sub>i</sub>)</p>
+        <h3>Cycle length (ring and barrier)</h3>
+        <p class="formula">barrier length = max(Σ S<sub>i</sub> in ring 1, Σ S<sub>i</sub> in ring 2) &nbsp;·&nbsp; C = barrier 1 + barrier 2</p>
         <p class="plugged" id="fCycle"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Through-phase extension</h3>
+        <p class="formula">G<sub>i</sub>′ = G<sub>i</sub> + (barrier length − Σ S in the shorter ring)</p>
+        <p class="plugged" id="fExtension"></p>
+        <p class="note">The shorter ring has time to spare before the barrier, so its through phase stays green longer.
+          Both rings then cross the barrier together.</p>
       </div>
 
       <div class="formula-block">
@@ -252,7 +363,10 @@
       <h3 class="vars-title">Variables</h3>
       <table class="vars">
         <tbody>
-          <tr><th>i</th><td>Phase number (1 = north–south, 2 = east–west)</td><td>—</td></tr>
+          <tr><th>i</th><td>NEMA phase number: 1, 5 = N–S lefts; 2, 6 = N–S throughs; 3, 7 = E–W lefts; 4, 8 = E–W throughs</td><td>—</td></tr>
+          <tr><th>Ring</th><td>A sequence of phases that run one after another. Ring 1 and ring 2 run at the same time, one phase each</td><td>—</td></tr>
+          <tr><th>Barrier</th><td>A point both rings must reach together, so north–south and east–west never get green at once</td><td>—</td></tr>
+          <tr><th>G<sub>i</sub>′</th><td>Green actually shown, including the extension that fills the barrier</td><td>s</td></tr>
           <tr><th>G<sub>i</sub></th><td>Displayed green time for phase i</td><td>s</td></tr>
           <tr><th>Y<sub>i</sub></th><td>Yellow change interval for phase i</td><td>s</td></tr>
           <tr><th>AR<sub>i</sub></th><td>All-red clearance interval after phase i (every approach shows red)</td><td>s</td></tr>
@@ -373,7 +487,7 @@
 
       <div class="formula-block">
         <h3>Time the oncoming queue blocks lefts</h3>
-        <p class="formula">g<sub>s</sub> = v<sub>o</sub> (C − g) / (s<sub>o</sub> − v<sub>o</sub>)</p>
+        <p class="formula">g<sub>s</sub> = v<sub>o</sub> (C − g<sub>o</sub>) / (s<sub>o</sub> − v<sub>o</sub>)</p>
         <p class="plugged" id="fGs"></p>
       </div>
 
@@ -384,8 +498,11 @@
       </div>
 
       <div class="formula-block">
-        <h3>Permitted left-turn capacity</h3>
-        <p class="formula">c<sub>L</sub> = s<sub>p</sub> (g − g<sub>s</sub>) / C + n<sub>sn</sub> · 3600 / C</p>
+        <h3>Left-turn capacity: arrow, gaps, free time and sneakers</h3>
+        <p class="formula">c<sub>L</sub> = s<sub>prot</sub> g<sub>prot</sub> / C &nbsp;+&nbsp; s<sub>p</sub> g<sub>u</sub> / C &nbsp;+&nbsp; (3600 / t<sub>f</sub>) g<sub>f</sub> / C &nbsp;+&nbsp; n<sub>sn</sub> · 3600 / C,
+          &nbsp; s<sub>prot</sub> = s<sub>0</sub> / E<sub>LP</sub></p>
+        <p class="note">Permitted only: no arrow term. Protected only: just the arrow term. With equal
+          greens on both sides, g<sub>u</sub> = g − g<sub>s</sub> and g<sub>f</sub> = 0, the Stage 7 formula.</p>
         <p class="plugged" id="fCL"></p>
       </div>
 
@@ -402,12 +519,15 @@
       </div>
 
       <div class="formula-block">
-        <h3>The gap rule in the simulation</h3>
-        <p class="plugged">A left-turner at the front of its lane turns at time t only if the next oncoming
-          through or right vehicle crosses at t + t<sub>c</sub> or later. Left-turners follow each other
-          by t<sub>f</sub>. When the green ends and oncoming traffic stops, up to n<sub>sn</sub> left-turners
-          that were waiting finish their turn ("sneakers"). In a shared lane, a waiting left-turner blocks
-          everyone behind it, just like a real driver would.</p>
+        <h3>The left-turn rules in the simulation</h3>
+        <p class="plugged">On a green arrow, left-turners go one after another every E<sub>LP</sub> · h seconds
+          and don't yield. Otherwise (a plain green or a flashing yellow arrow) a left-turner at the front of
+          its lane turns at time t only if the next oncoming through or right vehicle crosses at
+          t + t<sub>c</sub> or later, and left-turners follow each other by t<sub>f</sub>. When the green ends
+          and oncoming traffic stops too, up to n<sub>sn</sub> left-turners that were waiting finish their turn
+          ("sneakers"). If the oncoming green keeps going (a lagging left on the other side), nobody sneaks:
+          turning then would cut across moving traffic, the "yellow trap". In a shared lane, a waiting
+          left-turner blocks everyone behind it, just like a real driver would.</p>
       </div>
 
       <h3 class="vars-title">Variables</h3>
@@ -430,7 +550,14 @@
           <tr><th>t<sub>f</sub></th><td>Follow-up time between left-turners using the same gap (2.5 s, HCM)</td><td>s</td></tr>
           <tr><th>s<sub>p</sub></th><td>Rate at which left-turners can filter through gaps in oncoming traffic</td><td>veh/h</td></tr>
           <tr><th>n<sub>sn</sub></th><td>Sneakers: left-turners per cycle that turn as the green ends (2)</td><td>veh/cycle</td></tr>
-          <tr><th>c<sub>L</sub></th><td>Capacity of permitted left turns</td><td>veh/h</td></tr>
+          <tr><th>c<sub>L</sub></th><td>Capacity of the left turns (all parts together)</td><td>veh/h</td></tr>
+          <tr><th>g<sub>o</sub></th><td>Effective green of the oncoming through traffic</td><td>s</td></tr>
+          <tr><th>E<sub>LP</sub></th><td>Through-car equivalent of a left turn on a green arrow: 1.05 (HCM), so one left uses a little more green than a through car</td><td>—</td></tr>
+          <tr><th>s<sub>prot</sub></th><td>Saturation flow of left turns on a green arrow = s<sub>0</sub> / E<sub>LP</sub></td><td>veh/h</td></tr>
+          <tr><th>g<sub>prot</sub></th><td>Effective green of the left-turn arrow</td><td>s</td></tr>
+          <tr><th>g<sub>perm</sub></th><td>Permitted green: the through green not already covered by the arrow</td><td>s</td></tr>
+          <tr><th>g<sub>u</sub></th><td>Part of g<sub>perm</sub> when oncoming traffic flows but its queue has cleared (gaps)</td><td>s</td></tr>
+          <tr><th>g<sub>f</sub></th><td>Part of g<sub>perm</sub> when oncoming traffic has a red: nobody to yield to</td><td>s</td></tr>
         </tbody>
       </table>
     </section>

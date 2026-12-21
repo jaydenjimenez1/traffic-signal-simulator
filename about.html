@@ -45,12 +45,21 @@
           through and through/right lanes (TR), or the single shared lane (LTR). Each group gets an adjusted
           saturation flow s = s<sub>0</sub> · N · f<sub>LU</sub> · f<sub>LT</sub> · f<sub>RT</sub>, a capacity
           c = s·g/C, a v/c ratio, a delay and a LOS.</li>
-        <li><b>Turns:</b> a right-turner counts as E<sub>R</sub> = 1.18 through cars. Every left turn is
-          <i>permitted</i>: it yields to oncoming through and right traffic and turns only through a gap of at
-          least t<sub>c</sub> = 4.5 s; left-turners follow each other by t<sub>f</sub> = 2.5 s, and up to 2
-          waiting left-turners (“sneakers”) finish turning as the green ends.</li>
-        <li><b>Signal:</b> fixed-time (pretimed) control with two phases, north–south then east–west.
-          Each phase has green, yellow, and all-red intervals, and the cycle repeats unchanged.</li>
+        <li><b>Turns:</b> a right-turner counts as E<sub>R</sub> = 1.18 through cars. Each approach’s left
+          turn is one of three kinds. <i>Permitted</i>: it yields to oncoming through and right traffic and turns
+          only through a gap of at least t<sub>c</sub> = 4.5 s; left-turners follow each other by
+          t<sub>f</sub> = 2.5 s, and up to 2 waiting left-turners (“sneakers”) finish turning as the green ends.
+          <i>Protected</i>: it turns only on its own green arrow, without yielding, one car every
+          E<sub>LP</sub>·h (E<sub>LP</sub> = 1.05). <i>Protected + permitted</i>: a green arrow, then a flashing
+          yellow arrow during the through green, when it yields like a permitted left. A protected left needs
+          its own lane, so a 1-lane approach is always permitted.</li>
+        <li><b>Signal:</b> fixed-time (pretimed) control with a standard NEMA ring-and-barrier structure:
+          8 numbered phases in two rings. Ring 1 has φ1 (NB left), φ2 (SB through), φ3 (EB left), φ4 (WB through);
+          ring 2 has φ5 (SB left), φ6 (NB through), φ7 (WB left), φ8 (EB through). The rings run side by side,
+          one phase each, and must reach the barrier between north–south and east–west together. Left-turn
+          phases run only when that left is protected; each can lead or lag its ring’s through phase. In the
+          shorter ring, the through phase stays green longer so both rings reach the barrier together. Each
+          phase has green, yellow and all-red intervals, and the cycle repeats unchanged.</li>
         <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each movement.
           The time between arrivals is exponentially distributed. Random numbers are seeded, so a reset
           replays exactly the same traffic.</li>
@@ -64,7 +73,9 @@
         <li><b>Cycle failure:</b> in a lane group, a vehicle that was already waiting when an effective green
           began is still waiting when the phase ends.</li>
         <li><b>Timing suggestion:</b> Webster’s optimum cycle length, with effective green split in proportion
-          to the critical flow ratios. The critical flow ratio of a phase is the largest y = v/s among its lane groups.</li>
+          to the flow ratios of the critical phases. The flow ratio of a phase is the largest y = v/s among its lane
+          groups. In each barrier, the ring whose phases add up to the larger y is critical; the other ring then
+          shares the same barrier time in proportion to its own y values.</li>
       </ul>
     </section>
 
@@ -75,8 +86,11 @@
         <li>It picks the allowed lane with the fewest vehicles still waiting (ties: the lane nearer the center).</li>
         <li>Through or right: its crossing time is the latest of its arrival, one headway (h or E<sub>R</sub>·h)
           after the vehicle ahead in its lane, and the next moment inside an effective-green window.</li>
-        <li>Permitted left: it also waits until the next oncoming through/right vehicle is at least
-          t<sub>c</sub> away, or, if it was already waiting, until the green ends and it can sneak through.</li>
+        <li>Left on a green arrow: it goes as soon as the arrow’s effective green allows, E<sub>LP</sub>·h after
+          the car ahead, without yielding.</li>
+        <li>Left on a plain green or a flashing yellow arrow: it also waits until the next oncoming through/right
+          vehicle is at least t<sub>c</sub> away. If it was already waiting, it can sneak through when the green ends,
+          but only if the oncoming green has ended too.</li>
         <li>Its delay = crossing time − arrival time is added to its lane group’s totals.</li>
         <li>After every phase, each lane group is checked for vehicles left over from the start of that green
           (cycle failure).</li>
@@ -92,7 +106,18 @@
         <li><b>A fixed lane layout.</b> Lanes are always L | T … | TR (or one LTR lane). There are no
           exclusive right-turn lanes, no double left-turn lanes, and no shared left/through lane on a
           multi-lane approach. The left-turn lane is drawn as long as the road, so it never overflows.</li>
-        <li><b>Left turns are permitted only.</b> There are no protected left-turn arrows yet (Stage 8).</li>
+        <li><b>A standard ring-and-barrier layout only.</b> Lefts are always paired with the opposite through
+          movement as NEMA does (φ1 with φ2, φ5 with φ6, and so on). There are no split phases (each approach in turn),
+          no overlaps (e.g. a right-turn arrow during the cross-street’s left), and no double left-turn lanes.</li>
+        <li><b>Fixed-time arrows.</b> A protected left phase runs every cycle for its full green, even when
+          nobody is waiting. A real controller would skip or shorten it (actuated control, Stage 9).</li>
+        <li><b>One headway for green arrows.</b> Every left on an arrow uses E<sub>LP</sub> = 1.05 through-car
+          equivalents, the HCM value for a protected left from an exclusive lane; turning radius and lane width
+          aren’t considered.</li>
+        <li><b>No sneakers into a moving stream.</b> When the oncoming green lasts longer than yours (a lagging left on
+          the other side), nobody sneaks at the end of your green. Real drivers sometimes do, which is the
+          dangerous “yellow trap” the flashing yellow arrow was designed to prevent. With a lagging arrow on your
+          own side, waiting left-turners go on the arrow, so no sneakers are counted either.</li>
         <li><b>A simple gap rule.</b> Every driver accepts the same gap (t<sub>c</sub> = 4.5 s) and follow-up
           time (t<sub>f</sub> = 2.5 s); real drivers differ. The two opposing left-turners never block each
           other, and a waiting left-turner is held at the stop line (the point queue) rather than inside the
@@ -103,7 +128,9 @@
         <li><b>Simplified HCM lane-group method.</b> The turning factors use through-car equivalents
           (f = 1 / [1 + P(E − 1)]) instead of every HCM sub-step. The oncoming saturation flow s<sub>o</sub>
           used for g<sub>s</sub> ignores the oncoming approach’s own left-turners. g<sub>s</sub> uses the average
-          oncoming queue, not cycle-by-cycle values.</li>
+          oncoming queue, not cycle-by-cycle values. For a protected + permitted left, the permitted part is
+          split by time into “oncoming queue clearing” (no turns), “gaps” (s<sub>p</sub>), and “oncoming red”
+          (one turn every t<sub>f</sub>), instead of the HCM’s full multi-period procedure.</li>
         <li><b>No pedestrians.</b> Right-turners never wait for people in the crosswalk.</li>
         <li><b>One base saturation flow for every lane.</b> The base rate isn’t adjusted for lane width,
           heavy vehicles, grade, parking, bus blockage, or area type, as the HCM does.</li>
@@ -144,7 +171,13 @@
           HCM estimate. With heavy oncoming traffic the simulation also finds a little more left-turn capacity
           than c<sub>L</sub>, because in some cycles the random oncoming queue is shorter than average.</li>
         <li><b>A permitted left’s saturation flow depends on the timing.</b> Webster’s method uses the left-turn
-          s from your current timing, so suggesting twice in a row can give a slightly different answer.</li>
+          s from your current timing, so suggesting twice in a row can give a slightly different answer. For a
+          protected + permitted left, the arrow only has to serve the left-turners the permitted part can’t, so
+          its flow ratio is often 0 and Webster gives it the 5 s minimum.</li>
+        <li><b>Short arrows: the simulation fits a car more than s·g/3600.</b> The first car crosses the moment
+          the effective green opens, and the last may start just before it closes, so a 10 s arrow at a 1.99 s
+          headway serves 6 cars where s·g/3600 = 5.0. The same counting shows up in every green (see the
+          20-vehicle test), but it matters most for short arrows.</li>
         <li><b>Webster’s method is a starting point.</b> It minimizes delay for an isolated fixed-time
           signal with random arrivals. It doesn’t consider coordination with nearby signals, pedestrian
           minimums, actuated control, or agency timing policies. Cycles are kept between 40 and 150 s.</li>
@@ -161,7 +194,9 @@
       <table class="vars">
         <tbody>
           <tr><th>S<sub>i</sub> = G<sub>i</sub> + Y<sub>i</sub> + AR<sub>i</sub></th><td>Duration of phase i</td></tr>
-          <tr><th>C = Σ S<sub>i</sub></th><td>Cycle length</td></tr>
+          <tr><th>barrier = max(Σ S<sub>ring 1</sub>, Σ S<sub>ring 2</sub>)</th><td>Length of each barrier (both rings must end together)</td></tr>
+          <tr><th>C = barrier 1 + barrier 2</th><td>Cycle length</td></tr>
+          <tr><th>G′ = G + (barrier − Σ S<sub>shorter ring</sub>)</th><td>Green shown by the through phase of the shorter ring</td></tr>
           <tr><th>N<sub>c</sub> = 3600 / C</th><td>Cycles per hour</td></tr>
         </tbody>
       </table>
@@ -172,7 +207,7 @@
           <tr><th>λ = v / 3600</th><td>Arrival rate, veh/s</td></tr>
           <tr><th>t<sub>a</sub> = −ln(1 − U) / λ</th><td>Random time between arrivals (exponential)</td></tr>
           <tr><th>P(n) = (λt)<sup>n</sup> e<sup>−λt</sup> / n!</th><td>Poisson probability of n arrivals in time t</td></tr>
-          <tr><th>h = 3600 / s<sub>0</sub></th><td>Saturation headway of through cars; right turns E<sub>R</sub>·h, permitted lefts t<sub>f</sub></td></tr>
+          <tr><th>h = 3600 / s<sub>0</sub></th><td>Saturation headway of through cars; right turns E<sub>R</sub>·h, lefts on an arrow E<sub>LP</sub>·h, permitted lefts t<sub>f</sub></td></tr>
           <tr><th>g = G − l<sub>1</sub> + e</th><td>Effective green</td></tr>
           <tr><th>t<sub>n</sub> = t<sub>G</sub> + l<sub>1</sub> + (n − 1) h</th><td>When the n-th queued vehicle crosses</td></tr>
         </tbody>
@@ -185,11 +220,11 @@
           <tr><th>f<sub>RT</sub> = 1 / [1 + P<sub>R</sub>(E<sub>R</sub> − 1)]</th><td>Right-turn factor, E<sub>R</sub> = 1.18</td></tr>
           <tr><th>f<sub>LU</sub> = v<sub>g</sub> / (N v<sub>max</sub>)</th><td>Lane utilization; HCM defaults 1.000, 0.952, 0.908 for 1, 2, 3 lanes</td></tr>
           <tr><th>v<sub>o</sub> = v<sub>T,o</sub> + v<sub>R,o</sub>; s<sub>o</sub> = s<sub>0</sub> N<sub>o</sub> f<sub>LU</sub> f<sub>RT,o</sub></th><td>Oncoming flow and its saturation flow</td></tr>
-          <tr><th>g<sub>s</sub> = v<sub>o</sub>(C − g) / (s<sub>o</sub> − v<sub>o</sub>)</th><td>Green time while the oncoming queue clears (at most g)</td></tr>
+          <tr><th>g<sub>s</sub> = v<sub>o</sub>(C − g<sub>o</sub>) / (s<sub>o</sub> − v<sub>o</sub>)</th><td>Green time while the oncoming queue clears (at most the oncoming green g<sub>o</sub>)</td></tr>
           <tr><th>s<sub>p</sub> = v<sub>o</sub> e<sup>−v<sub>o</sub>t<sub>c</sub>/3600</sup> / (1 − e<sup>−v<sub>o</sub>t<sub>f</sub>/3600</sup>)</th><td>Left turns through gaps, t<sub>c</sub> = 4.5 s, t<sub>f</sub> = 2.5 s</td></tr>
-          <tr><th>c<sub>L</sub> = s<sub>p</sub>(g − g<sub>s</sub>)/C + 2 · 3600/C</th><td>Permitted left-turn capacity, with 2 sneakers per cycle</td></tr>
+          <tr><th>c<sub>L</sub> = s<sub>prot</sub> g<sub>prot</sub>/C + s<sub>p</sub> g<sub>u</sub>/C + (3600/t<sub>f</sub>) g<sub>f</sub>/C + 2 · 3600/C</th><td>Left-turn capacity: green arrow (s<sub>prot</sub> = s<sub>0</sub>/E<sub>LP</sub>, E<sub>LP</sub> = 1.05) + gaps + oncoming red + 2 sneakers per cycle. Only the parts that apply to the treatment are used. With equal greens and no arrow it is the permitted formula s<sub>p</sub>(g − g<sub>s</sub>)/C + 2·3600/C</td></tr>
           <tr><th>E<sub>L</sub> = s<sub>0</sub> / (c<sub>L</sub> C/g); f<sub>LT</sub> = 1 / [1 + P<sub>L</sub>(E<sub>L</sub> − 1)]</th><td>Left turns in a single shared lane</td></tr>
-          <tr><th>s = s<sub>0</sub> N f<sub>LU</sub> f<sub>LT</sub> f<sub>RT</sub></th><td>Adjusted saturation flow of a lane group (left-turn lane: s = c<sub>L</sub> C/g)</td></tr>
+          <tr><th>s = s<sub>0</sub> N f<sub>LU</sub> f<sub>LT</sub> f<sub>RT</sub></th><td>Adjusted saturation flow of a lane group (left-turn lane: s = c<sub>L</sub> C/g<sub>L</sub>, where g<sub>L</sub> is all the green the lefts get)</td></tr>
         </tbody>
       </table>
 
@@ -209,11 +244,14 @@
       <h3>Webster’s method</h3>
       <table class="vars">
         <tbody>
-          <tr><th>y = v / s</th><td>Flow ratio of a lane group. The largest in each phase is the critical y<sub>i</sub></td></tr>
-          <tr><th>Y = Σ y<sub>i</sub></th><td>Sum of critical flow ratios (must be &lt; 1)</td></tr>
-          <tr><th>t<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e)</th><td>Lost time per phase; L = Σ t<sub>L,i</sub></td></tr>
+          <tr><th>y = v / s</th><td>Flow ratio of a lane group. The largest in each phase is the phase’s y<sub>i</sub>.
+            Protected + permitted arrow: v = max(0, v<sub>L</sub> − c<sub>perm</sub>), s = s<sub>prot</sub></td></tr>
+          <tr><th>Y<sub>ring</sub> = Σ y<sub>i</sub> (one ring, one barrier)</th><td>The larger of the two rings in each barrier is critical</td></tr>
+          <tr><th>Y = Σ y<sub>i</sub> of the critical phases</th><td>Sum of critical flow ratios (must be &lt; 1)</td></tr>
+          <tr><th>t<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e)</th><td>Lost time per phase; L = Σ t<sub>L,i</sub> of the critical phases</td></tr>
           <tr><th>C<sub>o</sub> = (1.5 L + 5) / (1 − Y)</th><td>Optimum cycle length, rounded up to 5 s</td></tr>
-          <tr><th>g<sub>i</sub> = (y<sub>i</sub> / Y)(C − L)</th><td>Effective green split</td></tr>
+          <tr><th>g<sub>i</sub> = (y<sub>i</sub> / Y)(C − L)</th><td>Effective green of a critical phase</td></tr>
+          <tr><th>g<sub>j</sub> = (y<sub>j</sub> / Y<sub>ring</sub>)(barrier − L<sub>ring</sub>)</th><td>Effective green of a phase in the other ring</td></tr>
           <tr><th>G<sub>i</sub> = g<sub>i</sub> + l<sub>1</sub> − e</th><td>Displayed green</td></tr>
           <tr><th>X<sub>c</sub> = Y · C / (C − L)</th><td>Critical v/c ratio of the intersection</td></tr>
         </tbody>
@@ -243,17 +281,24 @@
     <section class="card">
       <h2>How it was checked</h2>
       <ul>
-        <li><a href="tests/">27 automated tests (150 checks)</a> compare the code with hand calculations
+        <li><a href="tests/">33 automated tests (212 checks)</a> compare the code with hand calculations
           for cycle timing, the discharge of a 20-vehicle queue, capacity, v/c, uniform and incremental delay
           (light, near-capacity, and over-capacity cases), every LOS boundary, Webster’s method, the lane layout,
           turning and lane-utilization factors, permitted left-turn gap acceptance and capacity, shared lanes,
-          and simulated left-turners waiting for gaps and sneaking through at the end of green.</li>
-        <li>Over 4 simulated hours with the default lanes and volumes, the through/right lane groups’ measured
-          delay (12–16 s/veh) agreed with the HCM estimate (12–18 s/veh). Left-turn groups measured 3–4 s more
-          than the HCM estimate, for the reason given under Limitations.</li>
-        <li>With far more left-turners than can turn, the simulation served 753, 523, 315 and 164 left
-          turns per hour against oncoming flows of 0, 300, 600 and 900 veh/h; the capacity formula gives
-          752, 485, 268 and 107.</li>
+          simulated left-turners waiting for gaps and sneaking through at the end of green, the ring-and-barrier
+          plan with a leading arrow, protected and protected + permitted left-turn capacity (leading and lagging),
+          the headway of cars on a green arrow, the “yellow trap” rule, and Webster’s method with a protected left.</li>
+        <li>Over 4 simulated hours with the default settings (protected + permitted lefts north and south, C = 79 s),
+          every lane group’s measured delay was within 1–4 s of the HCM estimate: for example N TR 18.0 vs 18.8 s,
+          N L 11.3 vs 12.5 s, W LTR 32.3 vs 31.4 s.</li>
+        <li>Stage 7 check (permitted lefts, two-phase timing): with far more left-turners than can turn, the simulation
+          served 753, 523, 315 and 164 left turns per hour against oncoming flows of 0, 300, 600 and 900 veh/h;
+          the capacity formula gives 752, 485, 268 and 107.</li>
+        <li>Stage 8 check, same test with a 10 s arrow (C = 81 s) and oncoming flows of 300, 600 and 900 veh/h.
+          Protected only: 267 per hour in every case vs 223 from the formula (6 cars per arrow instead of 5.0, see
+          Limitations). Protected + permitted, leading: 681, 466, 401 vs 660, 450, 383. Lagging: 708, 484, 400 vs
+          607, 396, 330. The lagging case gets the one-extra-car effect twice per cycle (free turns while the oncoming
+          traffic has red, then the arrow), so the simulation is higher.</li>
         <li>Over 10 simulated hours at 500 veh/h, the model generated 5,040 arrivals against 5,000 expected,
           well within normal random variation.</li>
       </ul>
@@ -265,8 +310,13 @@
         <li>Transportation Research Board. <i>Highway Capacity Manual: A Guide for Multimodal Mobility
           Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds.)</li>
         <li>Transportation Research Board. <i>Highway Capacity Manual 2010</i> and <i>Highway Capacity Manual
-          2000</i>. (Default lane utilization factors, right-turn equivalent E<sub>R</sub> = 1.18, permitted
-          left-turn critical headway 4.5 s and follow-up headway 2.5 s, and 2 sneakers per cycle.)</li>
+          2000</i>. (Default lane utilization factors, right-turn equivalent E<sub>R</sub> = 1.18, protected left-turn
+          equivalent E<sub>LP</sub> = 1.05, permitted left-turn critical headway 4.5 s and follow-up headway 2.5 s,
+          and 2 sneakers per cycle.)</li>
+        <li>National Electrical Manufacturers Association. <i>NEMA Standards Publication TS 2, Traffic Controller
+          Assemblies with NTCIP Requirements.</i> (Eight-phase dual-ring, ring-and-barrier controller.)</li>
+        <li>Brehmer, C. L., et al. <i>Evaluation of Traffic Signal Displays for Protected/Permissive Left-Turn
+          Control.</i> NCHRP Report 493. Transportation Research Board, 2003. (Flashing yellow arrow; the yellow trap.)</li>
         <li>Webster, F. V. <i>Traffic Signal Settings.</i> Road Research Technical Paper No. 39.
           Her Majesty’s Stationery Office, London, 1958.</li>
         <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023.
