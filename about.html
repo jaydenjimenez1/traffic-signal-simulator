@@ -30,7 +30,9 @@
         demand, watch vehicles queue and discharge, and see the results traffic engineers use to judge a
         signal: capacity, volume-to-capacity ratio, control delay, level of service (LOS), and cycle failures.
         A <b>Suggest timing</b> button applies Webster’s method and compares the result with your timing,
-        using the same random traffic for both.</p>
+        using the same random traffic for both. The signal can also run <b>actuated</b>: detectors stretch or
+        shorten each green to fit the cars that actually show up, and a <b>Compare</b> button runs fixed-time
+        and actuated control on the same random traffic.</p>
       <p>Every number on the screen is calculated in the open: the formulas are shown with your values
         plugged in, and an <a href="tests/">automated test page</a> checks them against hand calculations.</p>
     </section>
@@ -60,6 +62,13 @@
           phases run only when that left is protected; each can lead or lag its ring’s through phase. In the
           shorter ring, the through phase stays green longer so both rings reach the barrier together. Each
           phase has green, yellow and all-red intervals, and the cycle repeats unchanged.</li>
+        <li><b>Actuated control (optional):</b> the same rings and barriers, but with a stop-line detector in every
+          lane. Each green runs at least its minimum G<sub>min</sub>; every vehicle crossing the stop line during the
+          green restarts a passage timer of PT seconds; the green ends when the timer runs out (<i>gap-out</i>) or at
+          the maximum G<sub>max</sub> (<i>max-out</i>). Through phases are on minimum recall (they always run). A
+          left-turn phase runs only if a left-turner is waiting when its turn comes (a leading left: at the start of
+          the barrier; a lagging left: when the through phase ends); otherwise it is <i>skipped</i>. The last phase
+          of each ring rests in green until the other ring is done, then both rings cross the barrier together.</li>
         <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each movement.
           The time between arrivals is exponentially distributed. Random numbers are seeded, so a reset
           replays exactly the same traffic.</li>
@@ -109,8 +118,21 @@
         <li><b>A standard ring-and-barrier layout only.</b> Lefts are always paired with the opposite through
           movement as NEMA does (φ1 with φ2, φ5 with φ6, and so on). There are no split phases (each approach in turn),
           no overlaps (e.g. a right-turn arrow during the cross-street’s left), and no double left-turn lanes.</li>
-        <li><b>Fixed-time arrows.</b> A protected left phase runs every cycle for its full green, even when
-          nobody is waiting. A real controller would skip or shorten it (actuated control, Stage 9).</li>
+        <li><b>Fixed-time arrows.</b> In fixed-time mode a protected left phase runs every cycle for its full green,
+          even when nobody is waiting. Actuated mode skips or shortens it.</li>
+        <li><b>A simple actuated controller.</b> Detectors are points at the stop line: a vehicle actuates its phase
+          when it crosses, so a queue that is still waiting doesn’t extend the green, and a car arriving on red places
+          a call only through the left-turn check. Lefts turning on the flashing yellow arrow don’t extend anything.
+          There is no gap reduction (“volume-density”), no call memory options, no rest-in-red, no dual entry, no
+          pedestrian calls and no coordination. A phase on the wrong side of the barrier waits for the next cycle even
+          if the cross street is empty, and when G<sub>min</sub> is larger than G<sub>max</sub>, G<sub>max</sub> wins.</li>
+        <li><b>The expected-green formulas assume every phase runs every cycle.</b> They also assume random (Poisson)
+          arrivals and use average volumes. In the simulation, left phases are skipped when nobody is waiting, so the
+          real average cycle is a little shorter than the expected one (default settings: 44.8 s measured vs 47.6 s
+          expected).</li>
+        <li><b>HCM delay for actuated control uses the expected greens.</b> The HCM treats an actuated signal as if it
+          ran its average greens every cycle, with a smaller k in the incremental delay. Real greens vary from cycle
+          to cycle and fit each cycle’s queue, so the measured delay is usually lower than the HCM estimate.</li>
         <li><b>One headway for green arrows.</b> Every left on an arrow uses E<sub>LP</sub> = 1.05 through-car
           equivalents, the HCM value for a protected left from an exclusive lane; turning radius and lane width
           aren’t considered.</li>
@@ -234,10 +256,27 @@
           <tr><th>c = s · g / C</th><td>Capacity</td></tr>
           <tr><th>X = v / c</th><td>Volume-to-capacity ratio</td></tr>
           <tr><th>d<sub>1</sub> = 0.5 C (1 − g/C)² / [1 − min(1, X) g/C]</th><td>Uniform delay</td></tr>
-          <tr><th>d<sub>2</sub> = 900 T [(X − 1) + √((X − 1)² + 8kIX / (cT))]</th><td>Incremental delay, with T = 0.25 h, k = 0.5, I = 1</td></tr>
+          <tr><th>d<sub>2</sub> = 900 T [(X − 1) + √((X − 1)² + 8kIX / (cT))]</th><td>Incremental delay, with T = 0.25 h, k = 0.5 (actuated: see below), I = 1</td></tr>
           <tr><th>d = d<sub>1</sub> · PF + d<sub>2</sub> + d<sub>3</sub></th><td>Control delay, with PF = 1, d<sub>3</sub> = 0</td></tr>
           <tr><th>d<sub>I</sub> = Σ d<sub>i</sub> v<sub>i</sub> / Σ v<sub>i</sub></th><td>Intersection delay (volume-weighted)</td></tr>
           <tr><th>LOS</th><td>A ≤ 10 s, B ≤ 20, C ≤ 35, D ≤ 55, E ≤ 80, F &gt; 80 s or v/c &gt; 1.0</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Actuated control</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>q = v<sub>det</sub> / 3600</th><td>Detector actuation rate of a phase (veh/s): all lanes the phase serves</td></tr>
+          <tr><th>P(gap &gt; PT) = e<sup>−q·PT</sup></th><td>Chance a gap between random vehicles is long enough to end the green</td></tr>
+          <tr><th>r = C − g</th><td>Effective red of the phase</td></tr>
+          <tr><th>g<sub>s</sub> = v · r / (s − v)</th><td>Time to serve the queue that built up during the red (busiest lane group).
+            Flashing-yellow-arrow phase: v = max(0, v<sub>L</sub> − c<sub>perm</sub>), s = s<sub>prot</sub></td></tr>
+          <tr><th>E[ext] = (e<sup>q·PT</sup> − 1) / q</th><td>Expected time from the queue clearing until a gap-out (= PT with no traffic)</td></tr>
+          <tr><th>G = l<sub>1</sub> + g<sub>s</sub> + E[ext], kept between G<sub>min</sub> and G<sub>max</sub></th><td>Expected green.
+            Because r depends on the other greens, all phases are recalculated until the numbers stop changing.</td></tr>
+          <tr><th>k = k<sub>min</sub> (X ≤ 0.5); (1 − 2k<sub>min</sub>)(X − 0.5) + k<sub>min</sub> (0.5 &lt; X &lt; 1); 0.5 (X ≥ 1)</th>
+            <td>Incremental delay factor for actuated control (HCM 2000). k<sub>min</sub> = 0.04, 0.08, 0.11, 0.13, 0.15, 0.19, 0.23
+            for PT = 2.0, 2.5 … 5.0 s</td></tr>
         </tbody>
       </table>
 
@@ -281,13 +320,19 @@
     <section class="card">
       <h2>How it was checked</h2>
       <ul>
-        <li><a href="tests/">33 automated tests (212 checks)</a> compare the code with hand calculations
+        <li><a href="tests/">39 automated tests (254 checks)</a> compare the code with hand calculations
           for cycle timing, the discharge of a 20-vehicle queue, capacity, v/c, uniform and incremental delay
           (light, near-capacity, and over-capacity cases), every LOS boundary, Webster’s method, the lane layout,
           turning and lane-utilization factors, permitted left-turn gap acceptance and capacity, shared lanes,
           simulated left-turners waiting for gaps and sneaking through at the end of green, the ring-and-barrier
           plan with a leading arrow, protected and protected + permitted left-turn capacity (leading and lagging),
-          the headway of cars on a green arrow, the “yellow trap” rule, and Webster’s method with a protected left.</li>
+          the headway of cars on a green arrow, the “yellow trap” rule, Webster’s method with a protected left,
+          and actuated control: the gap-out and extension formulas, the actuated k, the expected greens settling to a
+          consistent cycle, and simulated greens that gap out, max out, and skip an empty left-turn phase.</li>
+        <li>Stage 9 check, default settings over 4 simulated hours (same random traffic): fixed-time (C = 79 s)
+          measured 20.4 s average delay; actuated (G<sub>max</sub> = the fixed greens, PT = 3 s) measured 12.8 s, with an
+          average cycle of 44.8 s against 47.6 s expected. The average actuated greens were within 3 s of the formula
+          (through phases 14.0–14.8 s measured vs 12.1–14.6 s expected). The left arrows were skipped in about 57% of cycles.</li>
         <li>Over 4 simulated hours with the default settings (protected + permitted lefts north and south, C = 79 s),
           every lane group’s measured delay was within 1–4 s of the HCM estimate: for example N TR 18.0 vs 18.8 s,
           N L 11.3 vs 12.5 s, W LTR 32.3 vs 31.4 s.</li>
@@ -312,11 +357,13 @@
         <li>Transportation Research Board. <i>Highway Capacity Manual 2010</i> and <i>Highway Capacity Manual
           2000</i>. (Default lane utilization factors, right-turn equivalent E<sub>R</sub> = 1.18, protected left-turn
           equivalent E<sub>LP</sub> = 1.05, permitted left-turn critical headway 4.5 s and follow-up headway 2.5 s,
-          and 2 sneakers per cycle.)</li>
+          2 sneakers per cycle, and the incremental delay factor k for actuated control.)</li>
         <li>National Electrical Manufacturers Association. <i>NEMA Standards Publication TS 2, Traffic Controller
           Assemblies with NTCIP Requirements.</i> (Eight-phase dual-ring, ring-and-barrier controller.)</li>
         <li>Brehmer, C. L., et al. <i>Evaluation of Traffic Signal Displays for Protected/Permissive Left-Turn
           Control.</i> NCHRP Report 493. Transportation Research Board, 2003. (Flashing yellow arrow; the yellow trap.)</li>
+        <li>Bonneson, J., S. Sunkari, and M. Pratt. <i>Traffic Signal Operations Handbook.</i> Texas Transportation
+          Institute, 2009. (Minimum green, passage time, gap-out and max-out.)</li>
         <li>Webster, F. V. <i>Traffic Signal Settings.</i> Road Research Technical Paper No. 39.
           Her Majesty’s Stationery Office, London, 1958.</li>
         <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023.

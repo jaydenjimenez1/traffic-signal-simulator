@@ -12,7 +12,7 @@
     <div class="wrap header-row">
       <div>
         <h1>Traffic Signal Timing Simulator</h1>
-        <p class="tagline">A fixed-time, ring-and-barrier signal at a four-way intersection, with lanes, protected or permitted left turns and random arrivals</p>
+        <p class="tagline">A fixed-time or actuated ring-and-barrier signal at a four-way intersection, with lanes, protected or permitted left turns and random arrivals</p>
       </div>
       <nav class="site-nav" aria-label="Site">
         <a href="./" aria-current="page">Simulator</a>
@@ -45,65 +45,88 @@
     <!-- ===== Timing inputs ===== -->
     <section class="card controls-card">
       <h2>Signal timing</h2>
-      <p class="hint">Times in seconds. Changes take effect right away. Phases are numbered the
+      <div class="control-row">
+        <label>Control
+          <select id="controlMode" aria-label="Type of signal control">
+            <option value="fixed" selected>Fixed-time</option>
+            <option value="actuated">Actuated</option>
+          </select>
+        </label>
+        <label class="act-only-inline">Passage time <span class="sym">PT</span>
+          <input type="number" data-setting="passageTime" value="3" min="1" max="6" step="0.5" aria-label="Passage time in seconds"> s
+        </label>
+      </div>
+      <p class="hint fixed-only">Times in seconds. Changes take effect right away. Phases are numbered the
         standard NEMA way. Dimmed rows are left-turn phases that don't run, because that left turn is permitted.</p>
+      <p class="hint act-only-block">Actuated: detectors at the stop line. Each green lasts at least G<sub>min</sub>; every car
+        crossing keeps it going PT seconds longer; it ends after a gap of PT with no car (gap-out) or at G<sub>max</sub>
+        (max-out). Left phases with nobody waiting are skipped. Through phases always run (recall).</p>
 
       <table class="timing-table phase-table">
         <thead>
           <tr>
             <th scope="col">Phase</th>
-            <th scope="col">Green <span class="sym">G</span></th>
+            <th scope="col" class="act-only">Min <span class="sym">G<sub>min</sub></span></th>
+            <th scope="col"><span class="fixed-only">Green <span class="sym">G</span></span><span class="act-only-inline">Max <span class="sym">G<sub>max</sub></span></span></th>
             <th scope="col">Yellow <span class="sym">Y</span></th>
             <th scope="col">All-red <span class="sym">AR</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr class="barrier-row"><th colspan="4">Barrier 1 · north–south</th></tr>
+          <tr class="barrier-row"><th colspan="5">Barrier 1 · north–south</th></tr>
           <tr data-row-phase="1">
             <th scope="row">φ1<span class="sub">NB left · ring 1</span></th>
+            <td class="act-only"><input type="number" data-phase="1" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 1 minimum green"></td>
             <td><input type="number" data-phase="1" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 1 green time"></td>
             <td><input type="number" data-phase="1" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 1 yellow time"></td>
             <td><input type="number" data-phase="1" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 1 all-red time"></td>
           </tr>
           <tr data-row-phase="2">
             <th scope="row">φ2<span class="sub">SB through · ring 1</span></th>
+            <td class="act-only"><input type="number" data-phase="2" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 2 minimum green"></td>
             <td><input type="number" data-phase="2" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 2 green time"></td>
             <td><input type="number" data-phase="2" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 2 yellow time"></td>
             <td><input type="number" data-phase="2" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 2 all-red time"></td>
           </tr>
           <tr data-row-phase="5">
             <th scope="row">φ5<span class="sub">SB left · ring 2</span></th>
+            <td class="act-only"><input type="number" data-phase="5" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 5 minimum green"></td>
             <td><input type="number" data-phase="5" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 5 green time"></td>
             <td><input type="number" data-phase="5" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 5 yellow time"></td>
             <td><input type="number" data-phase="5" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 5 all-red time"></td>
           </tr>
           <tr data-row-phase="6">
             <th scope="row">φ6<span class="sub">NB through · ring 2</span></th>
+            <td class="act-only"><input type="number" data-phase="6" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 6 minimum green"></td>
             <td><input type="number" data-phase="6" data-field="green"  value="30" min="5" max="120" step="1"   aria-label="Phase 6 green time"></td>
             <td><input type="number" data-phase="6" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 6 yellow time"></td>
             <td><input type="number" data-phase="6" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 6 all-red time"></td>
           </tr>
-          <tr class="barrier-row"><th colspan="4">Barrier 2 · east–west</th></tr>
+          <tr class="barrier-row"><th colspan="5">Barrier 2 · east–west</th></tr>
           <tr data-row-phase="3">
             <th scope="row">φ3<span class="sub">EB left · ring 1</span></th>
+            <td class="act-only"><input type="number" data-phase="3" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 3 minimum green"></td>
             <td><input type="number" data-phase="3" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 3 green time"></td>
             <td><input type="number" data-phase="3" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 3 yellow time"></td>
             <td><input type="number" data-phase="3" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 3 all-red time"></td>
           </tr>
           <tr data-row-phase="4">
             <th scope="row">φ4<span class="sub">WB through · ring 1</span></th>
+            <td class="act-only"><input type="number" data-phase="4" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 4 minimum green"></td>
             <td><input type="number" data-phase="4" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 4 green time"></td>
             <td><input type="number" data-phase="4" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 4 yellow time"></td>
             <td><input type="number" data-phase="4" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 4 all-red time"></td>
           </tr>
           <tr data-row-phase="7">
             <th scope="row">φ7<span class="sub">WB left · ring 2</span></th>
+            <td class="act-only"><input type="number" data-phase="7" data-field="minGreen" value="5" min="2" max="30" step="1" aria-label="Phase 7 minimum green"></td>
             <td><input type="number" data-phase="7" data-field="green"  value="8" min="5" max="120" step="1"   aria-label="Phase 7 green time"></td>
             <td><input type="number" data-phase="7" data-field="yellow" value="3" min="3" max="6"   step="0.5" aria-label="Phase 7 yellow time"></td>
             <td><input type="number" data-phase="7" data-field="allRed" value="1" min="0" max="6"   step="0.5" aria-label="Phase 7 all-red time"></td>
           </tr>
           <tr data-row-phase="8">
             <th scope="row">φ8<span class="sub">EB through · ring 2</span></th>
+            <td class="act-only"><input type="number" data-phase="8" data-field="minGreen" value="10" min="2" max="30" step="1" aria-label="Phase 8 minimum green"></td>
             <td><input type="number" data-phase="8" data-field="green"  value="25" min="5" max="120" step="1"   aria-label="Phase 8 green time"></td>
             <td><input type="number" data-phase="8" data-field="yellow" value="4" min="3" max="6"   step="0.5" aria-label="Phase 8 yellow time"></td>
             <td><input type="number" data-phase="8" data-field="allRed" value="2" min="0" max="6"   step="0.5" aria-label="Phase 8 all-red time"></td>
@@ -266,6 +289,26 @@
       </p>
     </section>
 
+    <!-- ===== Actuated control (Stage 9) ===== -->
+    <section class="card full act-only-block">
+      <div class="perf-head">
+        <div>
+          <h2>Actuated controller</h2>
+          <p class="hint">What the controller has actually done since your last change, next to the expected
+            values from the formulas (see “The math: actuated control”).</p>
+        </div>
+      </div>
+      <div class="table-scroll"><table class="compare" id="actStats"></table></div>
+      <p class="hint" id="actCycle"></p>
+
+      <h3 class="compare-title">Fixed-time vs. actuated</h3>
+      <p class="hint">Runs both kinds of control on the same random traffic (same seed): 10-minute warm-up, then
+        1 simulated hour. Fixed-time uses the Green column as its greens; actuated uses it as the maximum greens.</p>
+      <button id="compareControlBtn" class="btn primary" type="button">Compare</button>
+      <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
+      <div class="table-scroll"><table class="compare" id="controlCompare"></table></div>
+    </section>
+
     <!-- ===== Webster's method ===== -->
     <section class="card full">
       <div class="perf-head">
@@ -276,6 +319,7 @@
         </div>
         <button id="suggestBtn" class="btn primary" type="button">Suggest timing</button>
       </div>
+      <p class="hint act-only-block"><b>Webster’s method is for fixed-time signals.</b> Switch Control to Fixed-time to use it.</p>
 
       <div id="websterOutput" hidden>
         <ol class="steps" id="websterSteps"></ol>
@@ -315,7 +359,11 @@
       <h2>Timing diagram</h2>
       <p class="hint">Top: the ring-and-barrier diagram (blue = through phase, amber = left-turn phase; the double line is the barrier).
         Below: what drivers on each approach see over one cycle. The black line is “now”.</p>
+      <p class="hint act-only-block"><b>Actuated:</b> the diagram shows the <em>expected</em> average greens. Real greens change every cycle;
+        the strip below shows what the controller has actually done in the last 3 minutes.</p>
       <div class="diagram" id="diagram"></div>
+      <h3 class="sub-title act-only-block">What actually happened (last 3 minutes)</h3>
+      <div class="diagram act-only-block" id="history"></div>
       <div class="legend">
         <span><i class="sw green"></i>Green</span>
         <span><i class="sw yellow"></i>Yellow</span>
@@ -379,6 +427,63 @@
     </section>
 
     <!-- ===== The math, part 2 ===== -->
+    <section class="card full math act-only-block">
+      <h2>The math: actuated control</h2>
+      <p class="hint">How long each green lasts on average. The answer depends on the red (a longer red builds a
+        longer queue), and the red depends on the other greens, so the formulas are repeated until the numbers
+        stop changing (<span id="fIter"></span>). Every number below is from that final round.</p>
+
+      <div class="formula-block">
+        <h3>Chance a gap ends the green</h3>
+        <p class="formula">P(gap &gt; PT) = e<sup>−q · PT</sup>, &nbsp; q = v<sub>det</sub> / 3600</p>
+        <p class="plugged" id="fGapProb"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Queue at the start of green, and time to serve it</h3>
+        <p class="formula">r = C − g &nbsp;·&nbsp; g<sub>s</sub> = v · r / (s − v)</p>
+        <p class="plugged" id="fActQueue"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Expected extension after the queue clears</h3>
+        <p class="formula">E[ext] = (e<sup>q · PT</sup> − 1) / q</p>
+        <p class="plugged" id="fExt"></p>
+        <p class="note">Each gap shorter than PT restarts the gap timer. The green ends after the first gap longer than PT.
+          With no traffic E[ext] = PT.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Expected green</h3>
+        <p class="formula">G = l<sub>1</sub> + g<sub>s</sub> + E[ext], &nbsp; kept between G<sub>min</sub> and G<sub>max</sub></p>
+        <p class="plugged" id="fActGreen"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Incremental delay factor for actuated control</h3>
+        <p class="formula">k = k<sub>min</sub> (X ≤ 0.5) &nbsp;·&nbsp; k = (1 − 2k<sub>min</sub>)(X − 0.5) + k<sub>min</sub> (0.5 &lt; X &lt; 1) &nbsp;·&nbsp; k = 0.5 (X ≥ 1)</p>
+        <p class="plugged" id="fK"></p>
+        <p class="note">A green that stretches for a random surge of cars cuts the extra delay from random arrivals,
+          so d<sub>2</sub> uses this k instead of 0.5 (HCM 2000). The HCM numbers on this page use the expected greens above.</p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>G<sub>min</sub></th><td>Minimum green: every green lasts at least this long</td><td>s</td></tr>
+          <tr><th>G<sub>max</sub></th><td>Maximum green: the green ends here even if cars keep coming (max-out)</td><td>s</td></tr>
+          <tr><th>PT</th><td>Passage time (unit extension): how long one detector actuation keeps the green going</td><td>s</td></tr>
+          <tr><th>v<sub>det</sub>, q</th><td>Flow over the phase's detectors (all its lanes), per hour and per second</td><td>veh/h, veh/s</td></tr>
+          <tr><th>P(gap &gt; PT)</th><td>Chance that the next gap between cars is long enough to end the green</td><td>—</td></tr>
+          <tr><th>v, s</th><td>Volume and saturation flow of the phase's busiest lane group</td><td>veh/h</td></tr>
+          <tr><th>r</th><td>Effective red of the phase: the time its queue builds up</td><td>s</td></tr>
+          <tr><th>g<sub>s</sub></th><td>Time to serve the queue that built up during the red</td><td>s</td></tr>
+          <tr><th>E[ext]</th><td>Expected time from the queue clearing until a gap-out</td><td>s</td></tr>
+          <tr><th>k, k<sub>min</sub></th><td>Incremental delay factor; k<sub>min</sub> = 0.04, 0.08, 0.11, 0.13, 0.15, 0.19, 0.23 for PT = 2.0, 2.5 … 5.0 s</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </section>
+
     <section class="card full math">
       <h2>The math: arrivals and discharge</h2>
 
@@ -661,6 +766,7 @@
   <script src="js/traffic.js"></script>
   <script src="js/performance.js"></script>
   <script src="js/lanes.js"></script>
+  <script src="js/actuated.js"></script>
   <script src="js/webster.js"></script>
   <script src="js/draw.js"></script>
   <script src="js/app.js"></script>
