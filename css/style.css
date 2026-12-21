@@ -398,3 +398,29 @@ body.actuated .fixed-only-block { display: none; }
 @media (max-width: 600px) { .heatmaps { grid-template-columns: minmax(0, 1fr); } }
 .site-nav { flex-wrap: wrap; }
 .site-nav a { white-space: nowrap; }
+
+/* ===== Stage 12: corridor coordination page ===== */
+.corridor-page .full { position: relative; }
+#street { display: block; width: 100%; border-radius: 8px; background: #eef2e6; }
+.signal-table input { width: 5.5em; font: inherit; font-size: 16px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; }
+.signal-table input.invalid { border-color: var(--red); background: #fef2f2; }
+.signal-table th .unit { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; }
+.signal-table td, .signal-table th { padding: 4px 6px; text-align: left; }
+.offset-buttons .btn { margin: 0; }
+.ts-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; color: #191919; margin: 4px 0; }
+.ts-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ts-legend i { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+.ts-legend i.box { height: 10px; width: 14px; }
+.ts-legend i.band-key { background: linear-gradient(90deg, rgba(37,125,224,0.22) 50%, rgba(244,114,48,0.22) 50%); }
+.ts-wrap svg { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
+.ts-wrap .axis-text { font-size: 11px; fill: #666666; color: #666666; font-variant-numeric: tabular-nums; }
+.ts-wrap .grid { stroke: #e5e7eb; stroke-width: 1; }
+.ts-wrap .band { fill-opacity: 0.18; }
+.ts-wrap .path { fill: none; stroke-width: 1; stroke-opacity: 0.75; stroke-linejoin: round; }
+.ts-wrap .now { stroke: #191919; stroke-width: 1.5; }
+.ts-wrap .crosshair { stroke: #191919; stroke-width: 1; opacity: 0.4; }
+.corridor-page .tp-tip { white-space: normal; max-width: 300px; }
+@media (max-width: 600px) {
+  .signal-table input { width: 4.3em; }
+  .signal-table td, .signal-table th { padding: 4px 3px; }
+}
