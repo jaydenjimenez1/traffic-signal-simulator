@@ -328,3 +328,8 @@ body.actuated .control-row label.act-only-inline { display: flex; }
 body.actuated #diagram .cursor-track { display: none; }
 #history { margin-top: 4px; }
 #suggestBtn + * , .btn-row + .act-only-block { margin-top: 10px; }
+
+/* ===== Stage 10: pedestrians and change intervals ===== */
+.warn-text { color: #b45309; font-weight: 600; }
+#pedTimingTable td, #pedTimingTable th, #iteTable td, #iteTable th, #pedResults td, #pedResults th { white-space: nowrap; }
+#pedGreensBtn, #iteBtn, #iteRestoreBtn { margin-top: 10px; }
