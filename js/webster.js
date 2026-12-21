@@ -9,14 +9,27 @@
  *
  * where L is the total lost time per cycle and Y is the sum of the critical
  * flow ratios. The usable (effective) green time is then shared between
- * the phases in proportion to their critical flow ratios, which gives every
- * critical approach about the same v/c ratio.
+ * the critical phases in proportion to their flow ratios, which gives every
+ * critical movement about the same v/c ratio.
  *
- * Stage 7: flow ratios are worked out per LANE GROUP (y = v / s with the
- * adjusted saturation flow s), and the critical one in each phase is the
- * lane group with the highest y. A permitted left's s depends on the timing
- * itself (how much of the green is free of oncoming queues), so its y is
- * based on the timing you have now.
+ * STAGE 8: RING-AND-BARRIER
+ * With protected left turns there can be up to 4 phases per barrier (2 in
+ * each ring). Each phase's flow ratio y is the largest y = v/s of the lane
+ * groups it serves. In each barrier, the CRITICAL RING is the one whose
+ * phases add up to the larger y: it decides how long the barrier must be.
+ *   Y = sum over both barriers of the critical ring's y values
+ *   L = lost time of the phases on that "critical path"
+ * Critical phases share C − L in proportion to y. The other ring in each
+ * barrier then shares the same barrier time in proportion to its own y.
+ *
+ * Flow ratios use the adjusted saturation flows from lanes.js:
+ *   through phase: the largest of its TR (or LTR) group's y and, when the
+ *                  left turn is permitted, the left lane's y
+ *   left phase, protected only:   y = v_L / s_prot
+ *   left phase, protected+permitted: only the left-turners the permitted
+ *                  green can't handle need the arrow: y = max(0, v_L − c_perm) / s_prot
+ * A permitted left's s depends on the timing itself, so it uses the timing
+ * you have now.
  *
  * Only the GREEN times are changed. Yellow and all-red come from approach
  * speed and intersection width (a safety calculation), not from traffic volume.
@@ -30,9 +43,9 @@ const Webster = (function () {
     maxGreen: 120,
   };
 
-  // Flow ratio: y = v / s  (the share of the lane's capacity the demand needs)
+  // Flow ratio: y = v / s  (the share of the lanes' capacity the demand needs)
   function flowRatio(volume, satFlow) {
-    return volume / satFlow;
+    return satFlow > 0 ? volume / satFlow : 0;
   }
 
   // Lost time for a phase: t_L = l1 + l2, where l2 = Y + AR − e is the
@@ -48,13 +61,39 @@ const Webster = (function () {
     return (1.5 * totalLostTime + 5) / (1 - sumCriticalY);
   }
 
-  // Share the effective green in proportion to critical flow ratios:
-  //   g_i = (y_i / Y) · (C − L)
-  function splitGreens(cycleLength, totalLostTime, criticalYs) {
-    const Y = criticalYs.reduce((a, b) => a + b, 0);
-    const available = cycleLength - totalLostTime;
-    if (Y === 0) return criticalYs.map(() => available / criticalYs.length); // no traffic: split evenly
-    return criticalYs.map((y) => (y / Y) * available);
+  // Share effective green in proportion to flow ratios: g_i = (y_i / Y) · available
+  function splitGreens(available, ys) {
+    const Y = ys.reduce((a, b) => a + b, 0);
+    if (Y === 0) return ys.map(() => available / ys.length); // no traffic: split evenly
+    return ys.map((y) => (y / Y) * available);
+  }
+
+  // Flow ratio of every active phase, and which lane group sets it.
+  function phaseFlowRatios(settings, analysis) {
+    const plan = analysis.plan;
+    const rows = {};
+    for (const p of plan.order) {
+      const ph = plan.phases[p];
+      const ap = analysis.approaches.find((a) => a.id === ph.approach);
+      const options = [];
+      if (ph.move === 'T') {
+        for (const g of ap.groups) {
+          if (g.id === 'L' && ap.mode !== 'permitted') continue; // left has its own phase
+          options.push({ group: `${ap.id} ${g.id}`, volume: g.v, satFlow: g.s, y: flowRatio(g.v, g.s) });
+        }
+      } else {
+        const vL = settings.demand[ap.id].L;
+        const L = ap.left;
+        const need = ap.mode === 'protperm' ? Math.max(0, vL - L.c_perm) : vL;
+        options.push({ group: `${ap.id} L`, volume: need, satFlow: L.s_prot, y: flowRatio(need, L.s_prot), protperm: ap.mode === 'protperm', c_perm: L.c_perm, vL });
+      }
+      const best = options.reduce((a, b) => (b.y > a.y ? b : a), options[0]);
+      rows[p] = {
+        phase: p, label: ph.label, ring: ph.ring, barrier: ph.barrier, options, ...best,
+        tL: phaseLostTime(settings.timing[p], settings.startupLost, settings.yellowUsed),
+      };
+    }
+    return rows;
   }
 
   /*
@@ -63,43 +102,38 @@ const Webster = (function () {
    */
   function suggest(settings, options = {}) {
     const opt = { ...DEFAULT_OPTIONS, ...options };
-    const { phases, startupLost, yellowUsed } = settings;
     const notes = [];
+    const analysis = Lanes.analyzeIntersection(settings);
+    const plan = analysis.plan;
 
-    // Step 1: flow ratio of every lane group, y = v / s, using the adjusted
-    // saturation flow s from lanes.js. The largest y in each phase is critical.
-    const groups = [];
-    for (const ap of Lanes.analyzeIntersection(settings).approaches) {
-      for (const g of ap.groups) {
-        groups.push({
-          id: `${ap.id} ${g.id}`,
-          approachId: ap.id,
-          groupId: g.id,
-          phaseIndex: ap.approach.phaseIndex,
-          volume: g.v,
-          satFlow: g.s,
-          y: flowRatio(g.v, g.s),
-        });
-      }
-    }
-    const critical = phases.map((_, i) => {
-      const inPhase = groups.filter((a) => a.phaseIndex === i);
-      return inPhase.reduce((best, a) => (a.y > best.y ? a : best), inPhase[0]);
+    // Step 1: flow ratio of every phase
+    const phase = phaseFlowRatios(settings, analysis);
+
+    // Step 2: critical ring in each barrier
+    const barriers = plan.barriers.map((b) => {
+      const rings = b.rings.map((seq, r) => ({
+        ring: r + 1,
+        phases: seq,
+        Y: seq.reduce((sum, p) => sum + phase[p].y, 0),
+        L: seq.reduce((sum, p) => sum + phase[p].tL, 0),
+      }));
+      // Larger total y is critical; on a tie, the ring that loses more time.
+      const crit = rings[0].Y > rings[1].Y || (rings[0].Y === rings[1].Y && rings[0].L >= rings[1].L) ? 0 : 1;
+      return { num: b.num, rings, critical: crit };
     });
+    const criticalPhases = barriers.flatMap((b) => b.rings[b.critical].phases);
+    for (const p of criticalPhases) phase[p].critical = true;
 
-    // Step 2: sum of critical flow ratios
-    const Y = critical.reduce((sum, a) => sum + a.y, 0);
-
-    // Step 3: lost time
-    const lostTimes = phases.map((p) => phaseLostTime(p, startupLost, yellowUsed));
-    const L = lostTimes.reduce((a, b) => a + b, 0);
+    // Step 3: Y and L along the critical path
+    const Y = barriers.reduce((sum, b) => sum + b.rings[b.critical].Y, 0);
+    const L = barriers.reduce((sum, b) => sum + b.rings[b.critical].L, 0);
 
     // Step 4: optimum cycle, rounded up and kept within practical limits
     const rawCycle = optimalCycle(L, Y);
     let cycle = Math.ceil(rawCycle / opt.roundTo) * opt.roundTo;
     if (Y >= 1) {
       cycle = opt.maxCycle;
-      notes.push(`Y ≥ 1: demand is more than any cycle can serve. Using the ${opt.maxCycle} s maximum; some approaches will still fail.`);
+      notes.push(`Y ≥ 1: demand is more than any cycle can serve. Using the ${opt.maxCycle} s maximum; some movements will still fail.`);
     } else if (cycle > opt.maxCycle) {
       cycle = opt.maxCycle;
       notes.push(`Capped at the ${opt.maxCycle} s maximum cycle.`);
@@ -108,32 +142,45 @@ const Webster = (function () {
       notes.push(`Raised to the ${opt.minCycle} s minimum practical cycle.`);
     }
 
-    // Step 5 & 6: split the effective green
-    const effectiveGreens = splitGreens(cycle, L, critical.map((a) => a.y));
+    // Step 5: share C − L between the critical phases
+    const critGreens = splitGreens(cycle - L, criticalPhases.map((p) => phase[p].y));
+    criticalPhases.forEach((p, i) => { phase[p].g = critGreens[i]; });
+
+    // Step 6: barrier lengths, and the other ring in each barrier
+    for (const b of barriers) {
+      const cr = b.rings[b.critical];
+      b.length = cr.phases.reduce((sum, p) => sum + phase[p].g + phase[p].tL, 0);
+      const other = b.rings[1 - b.critical];
+      other.available = b.length - other.L;
+      const gs = splitGreens(other.available, other.phases.map((p) => phase[p].y));
+      other.phases.forEach((p, i) => { phase[p].g = gs[i]; });
+    }
 
     // Step 7: displayed green G = g + l1 − e, rounded to whole seconds and kept within limits
-    const greens = effectiveGreens.map((g, i) => {
-      const e = Math.min(yellowUsed, phases[i].yellow);
-      const raw = g + startupLost - e;
+    const finalTiming = JSON.parse(JSON.stringify(settings.timing));
+    for (const p of plan.order) {
+      const tm = settings.timing[p];
+      const e = Math.min(settings.yellowUsed, tm.yellow);
+      const raw = phase[p].g + settings.startupLost - e;
       let G = Math.round(raw);
-      if (G < opt.minGreen) { G = opt.minGreen; notes.push(`Phase ${i + 1} green raised to the ${opt.minGreen} s minimum.`); }
-      if (G > opt.maxGreen) { G = opt.maxGreen; notes.push(`Phase ${i + 1} green capped at ${opt.maxGreen} s.`); }
-      return { raw, G };
-    });
-
-    const finalPhases = phases.map((p, i) => ({ ...p, green: greens[i].G }));
-    const finalCycle = Signal.cycleLength(finalPhases);
+      if (G < opt.minGreen) { G = opt.minGreen; notes.push(`φ${p} green raised to the ${opt.minGreen} s minimum.`); }
+      if (G > opt.maxGreen) { G = opt.maxGreen; notes.push(`φ${p} green capped at ${opt.maxGreen} s.`); }
+      phase[p].rawG = raw;
+      phase[p].G = G;
+      finalTiming[p].green = G;
+    }
+    const finalCycle = Signal.buildPlan({ ...settings, timing: finalTiming }).C;
 
     // Step 8: critical v/c ratio for the whole intersection, X_c = Y · C / (C − L)
     const Xc = (Y * finalCycle) / (finalCycle - L);
 
     return {
-      groups, critical, Y, lostTimes, L, rawCycle, cycle,
-      effectiveGreens, greens, finalPhases, finalCycle, Xc, notes,
+      phase, order: plan.order, barriers, criticalPhases, Y, L, rawCycle, cycle,
+      finalTiming, finalCycle, Xc, notes,
     };
   }
 
-  return { DEFAULT_OPTIONS, flowRatio, phaseLostTime, optimalCycle, splitGreens, suggest };
+  return { DEFAULT_OPTIONS, flowRatio, phaseLostTime, optimalCycle, splitGreens, phaseFlowRatios, suggest };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = Webster;

@@ -26,6 +26,9 @@ const Lanes = (function () {
 
   // One right turn uses as much green as 1.18 through cars (HCM value).
   const E_R = 1.18;
+  // One left turn on a green arrow (protected) uses as much green as 1.05
+  // through cars (HCM value), so f_LT = 1 / 1.05 = 0.952 in a left-turn lane.
+  const E_LP = 1.05;
   // Permitted left turns (HCM gap-acceptance values for signals):
   const CRITICAL_GAP = 4.5;   // t_c: smallest gap in oncoming traffic a driver accepts, s
   const FOLLOW_UP = 2.5;      // t_f: time between left-turners using the same long gap, s
@@ -130,6 +133,67 @@ const Lanes = (function () {
     return { s_p, g_s, g_u, cGap, cSneak, c: cGap + cSneak };
   }
 
+  // Length of the overlap of two time intervals [a0, a1) and [b0, b1).
+  function overlap(a0, a1, b0, b1) {
+    return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  }
+
+  /*
+   * Left-turn capacity for any left-turn treatment (Stage 8), veh/h:
+   *
+   *   c_L = c_prot + c_perm
+   *   c_prot = s_prot · g_prot / C,  with s_prot = s0 / E_LP   (green arrow)
+   *   c_perm = s_p · g_u / C + (3600 / t_f) · g_f / C + n_sn · 3600 / C
+   *
+   * The permitted part only counts the permitted green that isn't already
+   * covered by the arrow. Within it:
+   *   g_u = time when oncoming cars flow but their queue has cleared (gaps),
+   *   g_f = time when the oncoming traffic has a red (no one to yield to).
+   * Time while the oncoming queue is still clearing gives nothing.
+   * With both greens the same (Stage 7), g_u = g − g_s and g_f = 0.
+   *
+   * own:  { open, close } the left's permitted window (the through green)
+   * prot: { open, close } or null, the green-arrow window
+   * opp:  { open, close } the oncoming through green
+   * All three are effective-green windows in seconds within the cycle.
+   */
+  function leftTurnCapacity({ mode, v_o, s_o, s0, C, own, prot, opp, sneakers = SNEAKERS }) {
+    const r = { mode, s_prot: s0 / E_LP, g_prot: 0, c_prot: 0, g_perm: 0, s_p: 0, g_s: 0, t_clear: 0, g_u: 0, g_f: 0, cGap: 0, cFree: 0, cSneak: 0, c_perm: 0 };
+    if (mode !== 'permitted') {
+      r.g_prot = prot.close - prot.open;
+      r.c_prot = (r.s_prot * r.g_prot) / C;
+    }
+    if (mode !== 'protected') {
+      // Permitted pieces of the through green that the arrow doesn't cover
+      const pieces = prot
+        ? [[own.open, Math.min(own.close, prot.open)], [Math.max(own.open, prot.close), own.close]]
+        : [[own.open, own.close]];
+      const g_o = opp.close - opp.open;
+      r.s_p = permittedLeftRate(v_o);
+      r.g_s = opposingQueueTime(v_o, s_o, g_o, C);
+      r.t_clear = opp.open + r.g_s;
+      for (const [a, b] of pieces) {
+        if (b <= a) continue;
+        r.g_perm += b - a;
+        r.g_u += overlap(a, b, r.t_clear, opp.close);
+        r.g_f += (b - a) - overlap(a, b, opp.open, opp.close);
+      }
+      r.cGap = (r.s_p * r.g_u) / C;
+      r.cFree = (permittedLeftRate(0) * r.g_f) / C;
+      // Sneakers only when the oncoming green ends no later than ours (no "yellow trap").
+      r.sneakOK = opp.close <= own.close + 1e-6;
+      // ...and only when the permitted green ends with the yellow. With a lagging
+      // arrow, the waiting left-turners simply go on the arrow (already counted).
+      r.endsPermitted = pieces.some(([a, b]) => b > a && Math.abs(b - own.close) < 1e-6);
+      r.cSneak = r.endsPermitted && r.sneakOK ? (sneakers * 3600) / C : 0;
+      r.c_perm = r.cGap + r.cFree + r.cSneak;
+    }
+    r.g = r.g_prot + r.g_perm;  // total effective green for left turns
+    r.c = r.c_prot + r.c_perm;
+    return r;
+  }
+
+
   // ---------- Whole-approach analysis (HCM style, per lane group) ----------
   function proportion(part, whole) {
     return whole > 0 ? part / whole : 0;
@@ -148,36 +212,45 @@ const Lanes = (function () {
   }
 
   /*
-   * analyzeApproach(settings, approachId): every lane group's adjusted
-   * saturation flow s, capacity c = s·g/C, v/c, delay and LOS, with all the
-   * intermediate values so the page can show the working.
+   * analyzeApproach(settings, approachId, plan): every lane group's adjusted
+   * saturation flow s, effective green g, capacity c = s·g/C, v/c, delay and
+   * LOS, with all the intermediate values so the page can show the working.
    */
-  function analyzeApproach(settings, approachId) {
-    const approach = Signal.APPROACHES.find((a) => a.id === approachId);
+  function analyzeApproach(settings, approachId, plan = Signal.buildPlan(settings)) {
+    const approach = Signal.approachById(approachId);
     const d = settings.demand[approachId];
-    const phase = settings.phases[approach.phaseIndex];
-    const C = Signal.cycleLength(settings.phases);
-    const g = Traffic.effectiveGreen(phase, settings);
+    const C = plan.C;
+    const thru = plan.phases[approach.throughPhase];
+    const g = thru.g;                        // through effective green
     const s0 = settings.satFlow;
     const lay = layout(d.lanes);
-    const opp = opposingFlow(settings, OPPOSITE[approachId]);
-    const left = permittedLeftCapacity({ v_o: opp.v_o, s_o: opp.s_o, g, C });
-    // Left-turn saturation flow that gives c_L when multiplied by g/C.
-    const s_L = (left.c * C) / g;
+    const oppId = OPPOSITE[approachId];
+    const opp = opposingFlow(settings, oppId);
+    const oppThru = plan.phases[Signal.approachById(oppId).throughPhase];
+    const mode = plan.movements[approachId].leftMode;
+    const left = leftTurnCapacity({
+      mode, v_o: opp.v_o, s_o: opp.s_o, s0, C,
+      own: thru.window,
+      prot: mode === 'permitted' ? null : plan.phases[approach.leftPhase].window,
+      opp: oppThru.window,
+    });
+    // Left-turn saturation flow that gives c_L when multiplied by g_L/C.
+    const s_L = (left.c * C) / left.g;
 
     const groups = lay.groups.map((grp) => {
-      let v, s;
+      let v, s, gg = g;
       const f = { N: grp.lanes.length };
       if (grp.id === 'L') {
         v = d.L;
         s = s_L;
+        gg = left.g;
       } else if (grp.id === 'TR') {
         v = d.T + d.R;
         f.P_R = proportion(d.R, v);
         f.f_LU = laneUtilization(f.N);
         f.f_RT = rightTurnFactor(f.P_R);
         s = s0 * f.N * f.f_LU * f.f_RT;
-      } else { // 'LTR': one shared lane
+      } else { // 'LTR': one shared lane, left turns permitted
         v = d.L + d.T + d.R;
         f.P_L = proportion(d.L, v);
         f.P_R = proportion(d.R, v);
@@ -186,30 +259,30 @@ const Lanes = (function () {
         f.f_RT = rightTurnFactor(f.P_R);
         s = s0 * f.f_LT * f.f_RT;
       }
-      const r = Performance.analyzeApproach({ volume: v, satFlow: s, effectiveGreen: g, cycleLength: C });
-      return { id: grp.id, lanes: grp.lanes, moves: grp.moves, v, s, factors: f, ...r };
+      const r = Performance.analyzeApproach({ volume: v, satFlow: s, effectiveGreen: gg, cycleLength: C });
+      return { id: grp.id, lanes: grp.lanes, moves: grp.moves, v, s, g: gg, factors: f, ...r };
     });
 
     const delay = Performance.weightedDelay(groups.map((x) => ({ delay: x.d, volume: x.v })));
     const maxX = Math.max(...groups.map((x) => x.X));
     return {
-      id: approachId, approach, layout: lay, g, C, opp, left, s_L, groups,
+      id: approachId, approach, layout: lay, g, C, mode, opp, left, s_L, groups,
       volume: d.L + d.T + d.R, delay, los: Performance.levelOfService(delay, maxX),
     };
   }
 
-  function analyzeIntersection(settings) {
-    const approaches = Signal.APPROACHES.map((a) => analyzeApproach(settings, a.id));
+  function analyzeIntersection(settings, plan = Signal.buildPlan(settings)) {
+    const approaches = Signal.APPROACHES.map((a) => analyzeApproach(settings, a.id, plan));
     const items = [];
     for (const ap of approaches) for (const grp of ap.groups) items.push({ delay: grp.d, volume: grp.v });
     const delay = Performance.weightedDelay(items);
-    return { approaches, delay, los: Performance.levelOfService(delay) };
+    return { plan, approaches, delay, los: Performance.levelOfService(delay) };
   }
 
   return {
-    MOVES, MOVE_NAMES, E_R, CRITICAL_GAP, FOLLOW_UP, SNEAKERS, F_LU, OPPOSITE,
+    MOVES, MOVE_NAMES, E_R, E_LP, CRITICAL_GAP, FOLLOW_UP, SNEAKERS, F_LU, OPPOSITE,
     layout, layoutLabel, throughLanes, laneUtilization, turnFactor, rightTurnFactor,
-    permittedLeftRate, opposingQueueTime, permittedLeftCapacity, opposingFlow,
+    permittedLeftRate, opposingQueueTime, permittedLeftCapacity, leftTurnCapacity, overlap, opposingFlow,
     analyzeApproach, analyzeIntersection,
   };
 })();

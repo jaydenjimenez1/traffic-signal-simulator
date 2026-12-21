@@ -5,10 +5,22 @@
 (function () {
   // ---------- Settings you control (inputs on the page write into these) ----------
   const settings = {
-    phases: [
-      { label: 'N–S', green: 30, yellow: 4, allRed: 2 },
-      { label: 'E–W', green: 25, yellow: 4, allRed: 2 },
-    ],
+    // NEMA phase times (Stage 8). Left-turn phases 1, 3, 5, 7 only run when
+    // that left turn is protected; see signal.js for the ring-and-barrier layout.
+    timing: {
+      1: { green: 8, yellow: 3, allRed: 1 },  2: { green: 30, yellow: 4, allRed: 2 },
+      3: { green: 8, yellow: 3, allRed: 1 },  4: { green: 25, yellow: 4, allRed: 2 },
+      5: { green: 8, yellow: 3, allRed: 1 },  6: { green: 30, yellow: 4, allRed: 2 },
+      7: { green: 8, yellow: 3, allRed: 1 },  8: { green: 25, yellow: 4, allRed: 2 },
+    },
+    // How each approach's left turn is controlled: 'permitted', 'protected'
+    // or 'protperm' (protected + permitted); lag = arrow after the through green.
+    leftTurns: {
+      N: { mode: 'protperm', lag: false },
+      S: { mode: 'protperm', lag: false },
+      E: { mode: 'permitted', lag: false },
+      W: { mode: 'permitted', lag: false },
+    },
     // Lanes per approach and volumes per movement, veh/h (Stage 7)
     demand: {
       N: { lanes: 3, L: 100, T: 450, R: 80 },
@@ -77,7 +89,7 @@
 
     // Put the value where it belongs, based on the input's data-* attributes.
     if (input.dataset.phase !== undefined) {
-      settings.phases[Number(input.dataset.phase)][input.dataset.field] = value;
+      settings.timing[Number(input.dataset.phase)][input.dataset.field] = value;
     } else if (input.dataset.approach !== undefined) {
       settings.demand[input.dataset.approach][input.dataset.move] = value;
       Traffic.volumeChanged(state.sim, input.dataset.approach, input.dataset.move);
@@ -93,6 +105,7 @@
     Traffic.resetStats(state.sim); // stats should describe the new settings only
     analysis = Lanes.analyzeIntersection(settings);
     renderLayoutLabels();
+    renderLeftControls();
     renderDiagram();
     renderFormulas();
     renderPerformance();
@@ -122,6 +135,47 @@
     });
   });
 
+  // ---------- Left-turn treatment (Stage 8) ----------
+  document.querySelectorAll('select[data-leftmode]').forEach((select) => {
+    select.addEventListener('change', () => {
+      settings.leftTurns[select.dataset.leftmode].mode = select.value;
+      settingsChanged();
+      markSuggestionStale();
+    });
+  });
+  document.querySelectorAll('select[data-leftlag]').forEach((select) => {
+    select.addEventListener('change', () => {
+      settings.leftTurns[select.dataset.leftlag].lag = select.value === 'lag';
+      settingsChanged();
+      markSuggestionStale();
+    });
+  });
+
+  // Keep the left-turn selects and the phase table in step with the settings:
+  // a 1-lane approach can only have a permitted left, and phases that don't
+  // run are dimmed.
+  function renderLeftControls() {
+    const plan = analysis.plan;
+    const notes = [];
+    for (const a of Signal.APPROACHES) {
+      const modeSel = document.querySelector(`select[data-leftmode="${a.id}"]`);
+      const lagSel = document.querySelector(`select[data-leftlag="${a.id}"]`);
+      const oneLane = settings.demand[a.id].lanes < 2;
+      const mode = Signal.leftMode(settings, a.id);
+      modeSel.disabled = oneLane;
+      modeSel.value = mode;
+      lagSel.disabled = mode === 'permitted';
+      lagSel.value = settings.leftTurns[a.id].lag ? 'lag' : 'lead';
+      if (oneLane && settings.leftTurns[a.id].mode !== 'permitted') notes.push(`${a.id} has one lane, so its left turn is permitted.`);
+      const L = analysis.approaches.find((x) => x.id === a.id).left;
+      if (mode !== 'protected' && !L.sneakOK) notes.push(`${a.id}: the oncoming green runs longer, so no sneakers (avoids the “yellow trap”).`);
+    }
+    el('leftNote').textContent = notes.join(' ');
+    for (const tr of document.querySelectorAll('tr[data-row-phase]')) {
+      tr.classList.toggle('off', !plan.order.includes(Number(tr.dataset.rowPhase)));
+    }
+  }
+
   function restartSimulation() {
     state.t = 0;
     state.sim = Traffic.createSimulation(settings);
@@ -144,40 +198,58 @@
   speedSelect.addEventListener('change', () => { state.speed = Number(speedSelect.value); });
 
   // ---------- Timing diagram (built from plain <div>s) ----------
-  // One row per phase. Each row is a strip of colored blocks whose widths
-  // are proportional to how long each color shows during the cycle.
-  function segmentsForPhase(phaseIndex) {
-    const segments = [];
-    const add = (color, seconds) => {
-      if (seconds <= 0) return;
-      const last = segments[segments.length - 1];
-      if (last && last.color === color) last.seconds += seconds; // merge reds
-      else segments.push({ color, seconds });
-    };
-    settings.phases.forEach((phase, j) => {
-      if (j === phaseIndex) {
-        add('green', phase.green);
-        add('yellow', phase.yellow);
-        add('red', phase.allRed);
-      } else {
-        add('red', Signal.phaseDuration(phase));
-      }
-    });
-    return segments;
-  }
-
+  // Top: the ring-and-barrier diagram, one bar per ring, with a block per
+  // phase. Below: what drivers on each approach see over one cycle, found by
+  // asking Signal.indications at every moment something changes.
   function renderDiagram() {
-    const C = Signal.cycleLength(settings.phases);
-    let html = '';
-    settings.phases.forEach((phase, i) => {
-      html += `<div class="row"><div class="row-label">Phase ${i + 1}<span>${phase.label}</span></div><div class="bar">`;
-      for (const seg of segmentsForPhase(i)) {
-        const pct = (seg.seconds / C) * 100;
-        html += `<div class="seg ${seg.color}" style="width:${pct}%">` +
-                `${pct > 7 ? fmt(seg.seconds) : ''}</div>`;
+    const plan = analysis.plan;
+    const C = plan.C;
+    const pct = (x) => (x / C) * 100;
+
+    let html = '<div class="ring-diagram">';
+    for (const ring of [1, 2]) {
+      html += `<div class="row"><div class="row-label">Ring ${ring}</div><div class="bar">`;
+      for (const b of plan.barriers) {
+        for (const p of b.rings[ring - 1]) {
+          const ph = plan.phases[p];
+          const S = ph.green + ph.yellow + ph.allRed;
+          html += `<div class="ring-block ${ph.move}" data-ring-phase="${p}" style="width:${pct(S)}%" title="φ${p} ${ph.label}: ${fmt(S)} s">` +
+                  `<b>φ${p}</b>${pct(S) > 9 ? `<span>${ph.label}</span>` : ''}</div>`;
+        }
       }
+      if (ring === 2) html += `<div class="barrier-line" style="left:${pct(plan.barriers[1].start)}%"></div>`;
       html += '</div></div>';
-    });
+    }
+    html += '</div>';
+
+    // Moments where any indication can change
+    const cuts = new Set([0, C]);
+    for (const p of plan.order) {
+      const ph = plan.phases[p];
+      [ph.start, ph.start + ph.green, ph.start + ph.green + ph.yellow, ph.start + ph.green + ph.yellow + ph.allRed].forEach((x) => cuts.add(x));
+    }
+    const times = [...cuts].sort((x, y) => x - y);
+    const strip = (look) => {
+      const segs = [];
+      for (let k = 0; k < times.length - 1; k++) {
+        const len = times[k + 1] - times[k];
+        if (len <= 1e-9) continue;
+        const color = look((times[k] + times[k + 1]) / 2);
+        const last = segs[segs.length - 1];
+        if (last && last.color === color) last.seconds += len;
+        else segs.push({ color, seconds: len });
+      }
+      return segs.map((seg) => `<div class="seg ${seg.color}" style="width:${pct(seg.seconds)}%">${pct(seg.seconds) > 7 ? fmt(seg.seconds) : ''}</div>`).join('');
+    };
+    for (const a of Signal.APPROACHES) {
+      const mv = plan.movements[a.id];
+      html += `<div class="row"><div class="row-label small">${a.id} ●<span>${a.short} through${mv.leftMode === 'permitted' ? ' + left' : ''}</span></div><div class="bar">` +
+              strip((t) => Signal.indications(plan, a.id, t).ball) + '</div></div>';
+      if (mv.leftMode !== 'permitted') {
+        html += `<div class="row"><div class="row-label small">${a.id} ←<span>${a.short} left arrow</span></div><div class="bar">` +
+                strip((t) => { const x = Signal.indications(plan, a.id, t).arrow; return x === 'flash' ? 'flash' : x; }) + '</div></div>';
+      }
+    }
     html += `<div class="axis"><span>0 s</span><span>C = ${fmt(C)} s</span></div>`;
     html += '<div class="cursor-track"><div class="cursor" id="cursor"></div></div>';
     diagram.innerHTML = html;
@@ -190,17 +262,25 @@
 
   // ---------- "The math" sections, with your numbers plugged in ----------
   function renderFormulas() {
-    const p = settings.phases;
-    const S = p.map(Signal.phaseDuration);
-    const C = Signal.cycleLength(p);
+    const plan = analysis.plan;
+    const C = plan.C;
+    const ph = (p) => plan.phases[p];
+    const S = (p) => settings.timing[p].green + settings.timing[p].yellow + settings.timing[p].allRed;
 
-    // Part 1: signal timing
-    el('fPhases').innerHTML = p
-      .map((ph, i) => `S<sub>${i + 1}</sub> = ${fmt(ph.green)} + ${fmt(ph.yellow)} + ${fmt(ph.allRed)} = <b>${fmt(S[i])} s</b>`)
+    // Part 1: signal timing (ring-and-barrier)
+    el('fPhases').innerHTML = plan.order
+      .map((p) => { const t = settings.timing[p]; return `S<sub>${p}</sub> = ${fmt(t.green)} + ${fmt(t.yellow)} + ${fmt(t.allRed)} = <b>${fmt(S(p))} s</b> <span class="note">${ph(p).label}</span>`; })
       .join('<br>');
-    el('fCycle').innerHTML = `C = ${S.map((x) => fmt(x)).join(' + ')} = <b>${fmt(C)} s</b>`;
-    el('fChange').innerHTML = p
-      .map((ph, i) => `CI<sub>${i + 1}</sub> = ${fmt(ph.yellow)} + ${fmt(ph.allRed)} = <b>${fmt(ph.yellow + ph.allRed)} s</b>`)
+    el('fCycle').innerHTML = plan.barriers.map((b) => {
+      const ringText = b.rings.map((seq, r) => `ring ${r + 1}: ${seq.map((p) => fmt(S(p))).join(' + ')} = ${fmt(b.ringSums[r])}`).join(', ');
+      return `Barrier ${b.num}: max(${ringText}) = <b>${fmt(b.length)} s</b>`;
+    }).join('<br>') + `<br>C = ${plan.barriers.map((b) => fmt(b.length)).join(' + ')} = <b>${fmt(C)} s</b>`;
+    const ext = plan.order.filter((p) => ph(p).extension > 0);
+    el('fExtension').innerHTML = ext.length
+      ? ext.map((p) => `φ${p} ${ph(p).label}: ${fmt(settings.timing[p].green)} + ${fmt(ph(p).extension)} = <b>${fmt(ph(p).green)} s</b> of green`).join('<br>')
+      : 'Both rings are the same length in each barrier, so no phase is extended.';
+    el('fChange').innerHTML = plan.order
+      .map((p) => `CI<sub>${p}</sub> = ${fmt(ph(p).yellow)} + ${fmt(ph(p).allRed)} = <b>${fmt(ph(p).yellow + ph(p).allRed)} s</b>`)
       .join('<br>');
     el('fCycles').innerHTML = `N<sub>c</sub> = 3600 / ${fmt(C)} = <b>${(3600 / C).toFixed(1)} cycles/h</b>`;
 
@@ -229,17 +309,19 @@
     const h = Traffic.saturationHeadway(settings.satFlow);
     el('fHeadway').innerHTML = `h = 3600 / ${fmt(settings.satFlow)} = <b>${h.toFixed(2)} s</b><br>` +
       `h<sub>R</sub> = ${Lanes.E_R} × ${h.toFixed(2)} = <b>${(Lanes.E_R * h).toFixed(2)} s</b><br>` +
+      `h<sub>L,prot</sub> = ${Lanes.E_LP} × ${h.toFixed(2)} = <b>${(Lanes.E_LP * h).toFixed(2)} s</b> (green arrow)<br>` +
       `h<sub>L</sub> = t<sub>f</sub> = <b>${fmt(Lanes.FOLLOW_UP)} s</b> (permitted left)`;
 
-    el('fEffGreen').innerHTML = p.map((ph, i) => {
-      const e = Traffic.yellowUsed(ph, settings);
-      const note = e < settings.yellowUsed ? ' <span class="note">(e capped at Y)</span>' : '';
-      return `g<sub>${i + 1}</sub> = ${fmt(ph.green)} − ${fmt(settings.startupLost)} + ${fmt(e)} = <b>${fmt(Traffic.effectiveGreen(ph, settings))} s</b>${note}`;
+    el('fEffGreen').innerHTML = plan.order.map((p) => {
+      const x = ph(p);
+      const note = x.e < settings.yellowUsed ? ' <span class="note">(e capped at Y)</span>' : '';
+      return `g<sub>${p}</sub> = ${fmt(x.green)} − ${fmt(settings.startupLost)} + ${fmt(x.e)} = <b>${fmt(x.g)} s</b>${note}`;
     }).join('<br>');
 
-    el('fServed').innerHTML = p.map((ph, i) => {
-      const g = Traffic.effectiveGreen(ph, settings);
-      return `Phase ${i + 1}: n<sub>s</sub> = ${fmt(g)} / ${h.toFixed(2)} = <b>${(g / h).toFixed(1)} veh</b>`;
+    el('fServed').innerHTML = plan.order.map((p) => {
+      const x = ph(p);
+      const hh = x.move === 'L' ? Lanes.E_LP * h : h;
+      return `φ${p} ${x.label}: n<sub>s</sub> = ${fmt(x.g)} / ${hh.toFixed(2)} = <b>${(x.g / hh).toFixed(1)} veh</b>`;
     }).join('<br>');
 
     el('fDischarge').innerHTML =
@@ -260,6 +342,7 @@
     for (const ap of analysis.approaches) {
       const d = settings.demand[ap.id];
       const C = ap.C, g = ap.g, L = ap.left, o = ap.opp;
+      const gL = L.g; // left-turn effective green (arrow + permitted)
       lines.layout.push(`${ap.id}: ${d.lanes} lane${d.lanes > 1 ? 's' : ''} = ${Lanes.layoutLabel(d.lanes)} → groups <b>${ap.groups.map((x) => `${x.id} (${x.lanes.length})`).join(', ')}</b>`);
       for (const grp of ap.groups) {
         const f = grp.factors;
@@ -273,24 +356,41 @@
           lines.shares.push(`${name}: P<sub>L</sub> = ${fmt(d.L)} / ${fmt(grp.v)} = <b>${f.P_L.toFixed(3)}</b>, P<sub>R</sub> = <b>${f.P_R.toFixed(3)}</b>`);
           lines.rt.push(`${name}: 1 / (1 + ${f.P_R.toFixed(3)} × ${(Lanes.E_R - 1).toFixed(2)}) = <b>${f.f_RT.toFixed(3)}</b>`);
           lines.lu.push(`${name}: N = 1 → <b>1.000</b>`);
-          lines.shared.push(`${name}: E<sub>L</sub> = ${fmt(s0)} / (${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(g)}) = ${fmt(s0)} / ${ap.s_L.toFixed(0)} = <b>${f.E_L.toFixed(2)}</b><br>` +
+          lines.shared.push(`${name}: E<sub>L</sub> = ${fmt(s0)} / (${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(gL)}) = ${fmt(s0)} / ${ap.s_L.toFixed(0)} = <b>${f.E_L.toFixed(2)}</b><br>` +
             `&nbsp; f<sub>LT</sub> = 1 / (1 + ${f.P_L.toFixed(3)} × ${(f.E_L - 1).toFixed(2)}) = <b>${f.f_LT.toFixed(3)}</b>`);
           lines.sat.push(`${name}: ${fmt(s0)} × 1 × 1 × ${f.f_LT.toFixed(3)} × ${f.f_RT.toFixed(3)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
         } else {
-          lines.sat.push(`${name}: ${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(g)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
+          lines.sat.push(`${name}: ${L.c.toFixed(0)} × ${fmt(C)} / ${fmt(gL)} = <b>${grp.s.toFixed(0)} veh/h</b>`);
         }
       }
       const oppId = Lanes.OPPOSITE[ap.id];
       lines.opp.push(`${ap.id} lefts face ${oppId}: v<sub>o</sub> = ${fmt(settings.demand[oppId].T)} + ${fmt(settings.demand[oppId].R)} = <b>${fmt(o.v_o)}</b>; ` +
         `s<sub>o</sub> = ${fmt(s0)} × ${o.n} × ${o.f_LU.toFixed(3)} × ${o.f_RT.toFixed(3)} = <b>${o.s_o.toFixed(0)}</b>`);
-      lines.gs.push(o.v_o >= o.s_o
-        ? `${ap.id}: v<sub>o</sub> ≥ s<sub>o</sub> → the oncoming queue never clears: <b>g<sub>s</sub> = g = ${fmt(g)} s</b>`
-        : `${ap.id}: ${fmt(o.v_o)} × (${fmt(C)} − ${fmt(g)}) / (${o.s_o.toFixed(0)} − ${fmt(o.v_o)}) = <b>${L.g_s.toFixed(1)} s</b>${L.g_s >= g ? ' (capped at g)' : ''}`);
-      const q = o.v_o / 3600;
-      lines.sp.push(o.v_o > 0
-        ? `${ap.id}: ${fmt(o.v_o)} × e<sup>−${(q * Lanes.CRITICAL_GAP).toFixed(3)}</sup> / (1 − e<sup>−${(q * Lanes.FOLLOW_UP).toFixed(3)}</sup>) = <b>${L.s_p.toFixed(0)} veh/h</b>`
-        : `${ap.id}: no oncoming traffic → 3600 / t<sub>f</sub> = <b>${L.s_p.toFixed(0)} veh/h</b>`);
-      lines.cl.push(`${ap.id}: ${L.s_p.toFixed(0)} × (${fmt(g)} − ${L.g_s.toFixed(1)}) / ${fmt(C)} + ${Lanes.SNEAKERS} × 3600 / ${fmt(C)} = ${L.cGap.toFixed(0)} + ${L.cSneak.toFixed(0)} = <b>${L.c.toFixed(0)} veh/h</b>`);
+      const modeName = { permitted: 'permitted', protected: 'protected', protperm: 'protected + permitted' }[L.mode];
+      if (L.mode === 'protected') {
+        lines.gs.push(`${ap.id}: protected only, never yields`);
+        lines.sp.push(`${ap.id}: protected only, never yields`);
+      } else {
+        const oppG = analysis.plan.phases[Signal.approachById(Lanes.OPPOSITE[ap.id]).throughPhase].g;
+        lines.gs.push(o.v_o >= o.s_o
+          ? `${ap.id}: v<sub>o</sub> ≥ s<sub>o</sub> → the oncoming queue never clears: <b>g<sub>s</sub> = g<sub>o</sub> = ${fmt(oppG)} s</b>`
+          : `${ap.id}: ${fmt(o.v_o)} × (${fmt(C)} − ${fmt(oppG)}) / (${o.s_o.toFixed(0)} − ${fmt(o.v_o)}) = <b>${L.g_s.toFixed(1)} s</b>${L.g_s >= oppG ? ' (capped at g<sub>o</sub>)' : ''}`);
+        const q = o.v_o / 3600;
+        lines.sp.push(o.v_o > 0
+          ? `${ap.id}: ${fmt(o.v_o)} × e<sup>−${(q * Lanes.CRITICAL_GAP).toFixed(3)}</sup> / (1 − e<sup>−${(q * Lanes.FOLLOW_UP).toFixed(3)}</sup>) = <b>${L.s_p.toFixed(0)} veh/h</b>`
+          : `${ap.id}: no oncoming traffic → 3600 / t<sub>f</sub> = <b>${L.s_p.toFixed(0)} veh/h</b>`);
+      }
+      const parts = [];
+      if (L.mode !== 'permitted') parts.push(`arrow ${L.s_prot.toFixed(0)} × ${fmt(L.g_prot)} / ${fmt(C)} = ${L.c_prot.toFixed(0)}`);
+      if (L.mode !== 'protected') {
+        parts.push(`gaps ${L.s_p.toFixed(0)} × ${L.g_u.toFixed(1)} / ${fmt(C)} = ${L.cGap.toFixed(0)}`);
+        if (L.g_f > 0) parts.push(`free ${(3600 / Lanes.FOLLOW_UP).toFixed(0)} × ${L.g_f.toFixed(1)} / ${fmt(C)} = ${L.cFree.toFixed(0)}`);
+        parts.push(!L.endsPermitted ? 'sneakers 0 (the arrow follows; waiting cars go on it)'
+          : L.sneakOK ? `sneakers ${Lanes.SNEAKERS} × 3600 / ${fmt(C)} = ${L.cSneak.toFixed(0)}` : 'sneakers 0 (oncoming green runs longer)');
+      }
+      const timeLine = L.mode === 'protected' ? '' :
+        `&nbsp; permitted green g<sub>perm</sub> = ${L.g_perm.toFixed(1)} s → gaps g<sub>u</sub> = ${L.g_u.toFixed(1)} s, oncoming red g<sub>f</sub> = ${L.g_f.toFixed(1)} s<br>`;
+      lines.cl.push(`${ap.id} (${modeName}):<br>${timeLine}&nbsp; ${parts.join(' + ')} → <b>c<sub>L</sub> = ${L.c.toFixed(0)} veh/h</b>`);
     }
     el('fLayout').innerHTML = lines.layout.join('<br>');
     el('fShares').innerHTML = lines.shares.join('<br>');
@@ -299,20 +399,20 @@
     el('fOpp').innerHTML = lines.opp.join('<br>');
     el('fGs').innerHTML = lines.gs.join('<br>');
     el('fSp').innerHTML = `t<sub>c</sub> = ${Lanes.CRITICAL_GAP} s, t<sub>f</sub> = ${Lanes.FOLLOW_UP} s:<br>` + lines.sp.join('<br>');
-    el('fCL').innerHTML = `n<sub>sn</sub> = ${Lanes.SNEAKERS}:<br>` + lines.cl.join('<br>');
+    el('fCL').innerHTML = `s<sub>prot</sub> = ${fmt(s0)} / ${Lanes.E_LP} = ${(s0 / Lanes.E_LP).toFixed(0)} veh/h, n<sub>sn</sub> = ${Lanes.SNEAKERS}:<br>` + lines.cl.join('<br>');
     el('fShared').innerHTML = lines.shared.length ? lines.shared.join('<br>') : 'No approach has a single shared lane right now (set Lanes = 1 to see this).';
     el('fSatAdj').innerHTML = lines.sat.join('<br>');
   }
 
   // ---------- Part 3 formulas: capacity, v/c, delay (per lane group) ----------
   function renderPerformanceFormulas() {
-    const C = Signal.cycleLength(settings.phases);
+    const C = analysis.plan.C;
     const { T, k, I } = Performance.DEFAULTS;
     const lines = { cap: [], vc: [], d1: [], d2: [], d: [] };
 
     for (const ap of analysis.approaches) {
-      const g = ap.g;
       for (const r of ap.groups) {
+        const g = r.g; // left-turn lanes have their own effective green
         const name = groupName(ap, r);
         lines.cap.push(`${name}: c = ${r.s.toFixed(0)} × ${fmt(g)} / ${fmt(C)} = <b>${r.c.toFixed(0)} veh/h</b>`);
         lines.vc.push(`${name}: X = ${fmt(r.v)} / ${r.c.toFixed(0)} = <b>${r.X.toFixed(2)}</b>`);
@@ -344,7 +444,7 @@
 
   function renderPerformance() {
     const sim = state.sim;
-    const C = Signal.cycleLength(settings.phases);
+    const C = sim.plan.C;
     const hours = (sim.time - sim.statsStart) / 3600;
     let html = '';
     let simDelaySum = 0, simServed = 0;
@@ -439,7 +539,7 @@
   el('suggestBtn').addEventListener('click', () => {
     suggestion = Webster.suggest(settings);
     renderWebsterSteps(suggestion);
-    renderComparison(evaluatePlan(settings.phases), evaluatePlan(suggestion.finalPhases), suggestion);
+    renderComparison(evaluatePlan(settings.timing), evaluatePlan(suggestion.finalTiming), suggestion);
     el('websterOutput').hidden = false;
     el('applyBtn').disabled = false;
     websterStatus.textContent = '';
@@ -448,8 +548,8 @@
 
   el('applyBtn').addEventListener('click', () => {
     if (!suggestion) return;
-    previousGreens = settings.phases.map((p) => p.green);
-    setGreens(suggestion.finalPhases.map((p) => p.green));
+    previousGreens = greensOf(settings.timing);
+    setGreens(greensOf(suggestion.finalTiming));
     el('applyBtn').disabled = true;
     el('restoreBtn').hidden = false;
     websterStatus.className = 'status-text';
@@ -466,14 +566,21 @@
     websterStatus.textContent = 'Previous timing restored.';
   });
 
+  // { 1: G1, 2: G2, ... } from a timing object
+  function greensOf(timing) {
+    const out = {};
+    for (const p of Object.keys(timing)) out[p] = timing[p].green;
+    return out;
+  }
+
   // Write new green times into the settings AND the input boxes.
   function setGreens(greens) {
-    greens.forEach((G, i) => {
-      settings.phases[i].green = G;
-      const input = document.querySelector(`input[data-phase="${i}"][data-field="green"]`);
-      input.value = G;
+    for (const p of Object.keys(greens)) {
+      settings.timing[p].green = greens[p];
+      const input = document.querySelector(`input[data-phase="${p}"][data-field="green"]`);
+      input.value = greens[p];
       input.classList.remove('invalid');
-    });
+    }
     settingsChanged();
   }
 
@@ -486,22 +593,23 @@
   }
 
   /*
-   * evaluatePlan(phases): measure a timing plan, both with the HCM formulas
+   * evaluatePlan(timing): measure a timing plan, both with the HCM formulas
    * and with a separate "headless" simulation (no drawing) of 10 min warm-up
    * + 1 h. Every plan uses the same seed, so it faces the same random
    * traffic ("common random numbers"). Differences then come from the
    * timing, not from luck.
    */
-  function evaluatePlan(phases) {
-    const planSettings = { ...settings, phases: phases.map((p) => ({ ...p })), demand: JSON.parse(JSON.stringify(settings.demand)) };
+  function evaluatePlan(timing) {
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    const planSettings = { ...settings, timing: copy(timing), leftTurns: copy(settings.leftTurns), demand: copy(settings.demand) };
     const sim = Traffic.createSimulation(planSettings);
     const WARMUP = 600, RUN = 3600;
     for (let t = 1; t <= WARMUP; t++) Traffic.advance(sim, t);
     Traffic.resetStats(sim); // ignore the warm-up, when the intersection starts empty
     for (let t = WARMUP + 1; t <= WARMUP + RUN; t++) Traffic.advance(sim, t);
 
-    const C = Signal.cycleLength(planSettings.phases);
     const an = Lanes.analyzeIntersection(planSettings);
+    const C = an.plan.C;
     let delaySum = 0, served = 0;
     const rows = [];
     sim.approaches.forEach((ap, ai) => {
@@ -566,35 +674,47 @@
 
   function renderWebsterSteps(r) {
     const l1 = settings.startupLost;
-    const phases = settings.phases;
-    const critIds = r.critical.map((a) => a.id);
     const steps = [];
+    const crit = (p) => r.criticalPhases.includes(p);
+    const line = (p, text) => `<span class="${crit(p) ? 'crit' : ''}">${text}${crit(p) ? ' ← critical' : ''}</span>`;
 
     steps.push({
-      title: 'Flow ratio of each lane group',
-      formula: 'y = v / s',
-      body: r.groups.map((a) => {
-        const isCrit = critIds.includes(a.id);
-        return `<span class="${isCrit ? 'crit' : ''}">${a.id}: ${fmt(a.volume)} / ${a.satFlow.toFixed(0)} = ${a.y.toFixed(3)}${isCrit ? ' ← critical' : ''}</span>`;
+      title: 'Flow ratio of each phase',
+      formula: 'y = v / s &nbsp;(largest lane group in the phase)',
+      body: r.order.map((p) => {
+        const x = r.phase[p];
+        const others = x.options.length > 1 ? ` <span class="note">(${x.options.filter((o) => o !== x.options.find((q) => q.group === x.group)).map((o) => `${o.group} ${o.y.toFixed(3)}`).join(', ')})</span>` : '';
+        const need = x.protperm ? ` <span class="note">(only the lefts the permitted part can't take: v = max(0, ${fmt(x.vL)} − ${x.c_perm.toFixed(0)}) = ${x.volume.toFixed(0)})</span>` : '';
+        return `φ${p} ${x.label}: ${x.group} ${x.volume.toFixed(0)} / ${x.satFlow.toFixed(0)} = <b>${x.y.toFixed(3)}</b>${need}${others}`;
       }).join('<br>') + '<br>s is each lane group’s adjusted saturation flow (see “lanes, turns and lane groups”). ' +
-        'The critical lane group of each phase has the highest y; it needs the most green. ' +
-        'Left-turn s depends on the timing, so it uses your current timing.',
+        'A green arrow uses s<sub>prot</sub> = s<sub>0</sub> / E<sub>LP</sub>. Permitted-left s depends on the timing, so it uses your current timing.',
+    });
+
+    steps.push({
+      title: 'Critical ring in each barrier',
+      formula: 'Y<sub>ring</sub> = Σ y of the ring’s phases in that barrier; the larger one is critical',
+      body: r.barriers.map((b) => b.rings.map((ring, k) =>
+        `Barrier ${b.num}, ring ${ring.ring}: ${ring.phases.map((p) => `y<sub>${p}</sub>`).join(' + ')} = ` +
+        (ring.phases.length > 1 ? `${ring.phases.map((p) => r.phase[p].y.toFixed(3)).join(' + ')} = ` : '') +
+        `<b>${ring.Y.toFixed(3)}</b>${k === b.critical ? ' ← critical' : ''}`
+      ).join('<br>')).join('<br>') + '<br>Both rings must reach the barrier together, so the busier ring sets each barrier’s length.',
     });
 
     steps.push({
       title: 'Sum of critical flow ratios',
-      formula: 'Y = Σ y<sub>i</sub>',
-      body: `Y = ${r.critical.map((a) => a.y.toFixed(3)).join(' + ')} = <b>${r.Y.toFixed(3)}</b><br>` +
+      formula: 'Y = Σ y of the critical phases',
+      body: `Y = ${r.criticalPhases.map((p) => r.phase[p].y.toFixed(3)).join(' + ')} = <b>${r.Y.toFixed(3)}</b><br>` +
             'The share of the cycle the critical movements need at saturation flow. Y must be below 1.',
     });
 
     steps.push({
-      title: 'Lost time',
-      formula: 't<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e), &nbsp; L = Σ t<sub>L,i</sub>',
-      body: phases.map((p, i) => {
-        const e = Traffic.yellowUsed(p, settings);
-        return `Phase ${i + 1}: ${fmt(l1)} + (${fmt(p.yellow)} + ${fmt(p.allRed)} − ${fmt(e)}) = ${fmt(r.lostTimes[i])} s`;
-      }).join('<br>') + `<br>L = ${r.lostTimes.map((x) => fmt(x)).join(' + ')} = <b>${fmt(r.L)} s</b>`,
+      title: 'Lost time on the critical path',
+      formula: 't<sub>L,i</sub> = l<sub>1</sub> + (Y<sub>i</sub> + AR<sub>i</sub> − e), &nbsp; L = Σ t<sub>L</sub> of the critical phases',
+      body: r.criticalPhases.map((p) => {
+        const tm = settings.timing[p];
+        const e = Traffic.yellowUsed(tm, settings);
+        return `φ${p}: ${fmt(l1)} + (${fmt(tm.yellow)} + ${fmt(tm.allRed)} − ${fmt(e)}) = ${fmt(r.phase[p].tL)} s`;
+      }).join('<br>') + `<br>L = ${r.criticalPhases.map((p) => fmt(r.phase[p].tL)).join(' + ')} = <b>${fmt(r.L)} s</b>`,
     });
 
     steps.push({
@@ -607,25 +727,30 @@
     });
 
     steps.push({
-      title: 'Effective green to share',
-      formula: 'C − L',
-      body: `${r.cycle} − ${fmt(r.L)} = <b>${fmt(r.cycle - r.L)} s</b>`,
+      title: 'Split C − L between the critical phases',
+      formula: 'g<sub>i</sub> = (y<sub>i</sub> / Y) · (C − L)',
+      body: `C − L = ${r.cycle} − ${fmt(r.L)} = ${fmt(r.cycle - r.L)} s<br>` + r.criticalPhases.map((p) =>
+        `g<sub>${p}</sub> = (${r.phase[p].y.toFixed(3)} / ${r.Y.toFixed(3)}) × ${fmt(r.cycle - r.L)} = <b>${r.phase[p].g.toFixed(1)} s</b>`
+      ).join('<br>'),
     });
 
     steps.push({
-      title: 'Split by critical flow ratio',
-      formula: 'g<sub>i</sub> = (y<sub>i</sub> / Y) · (C − L)',
-      body: r.critical.map((a, i) =>
-        `g<sub>${i + 1}</sub> = (${a.y.toFixed(3)} / ${r.Y.toFixed(3)}) × ${fmt(r.cycle - r.L)} = ${r.effectiveGreens[i].toFixed(1)} s`
-      ).join('<br>'),
+      title: 'The other ring fills the same barrier',
+      formula: 'barrier = Σ (g + t<sub>L</sub>) of the critical ring; &nbsp; other ring: g<sub>i</sub> = (y<sub>i</sub> / Y<sub>ring</sub>) · (barrier − L<sub>ring</sub>)',
+      body: r.barriers.map((b) => {
+        const cr = b.rings[b.critical], other = b.rings[1 - b.critical];
+        return `Barrier ${b.num} = ${cr.phases.map((p) => `${r.phase[p].g.toFixed(1)} + ${fmt(r.phase[p].tL)}`).join(' + ')} = ${b.length.toFixed(1)} s → ring ${other.ring}: ` +
+          other.phases.map((p) => `g<sub>${p}</sub> = <b>${r.phase[p].g.toFixed(1)} s</b>`).join(', ') +
+          ` <span class="note">(${b.length.toFixed(1)} − ${fmt(other.L)} = ${other.available.toFixed(1)} s shared)</span>`;
+      }).join('<br>'),
     });
 
     steps.push({
       title: 'Displayed green time',
       formula: 'G<sub>i</sub> = g<sub>i</sub> + l<sub>1</sub> − e',
-      body: r.greens.map((g, i) => {
-        const e = Traffic.yellowUsed(phases[i], settings);
-        return `G<sub>${i + 1}</sub> = ${r.effectiveGreens[i].toFixed(1)} + ${fmt(l1)} − ${fmt(e)} = ${g.raw.toFixed(1)} → <b>${g.G} s</b>`;
+      body: r.order.map((p) => {
+        const e = Traffic.yellowUsed(settings.timing[p], settings);
+        return `G<sub>${p}</sub> = ${r.phase[p].g.toFixed(1)} + ${fmt(l1)} − ${fmt(e)} = ${r.phase[p].rawG.toFixed(1)} → <b>${r.phase[p].G} s</b>`;
       }).join('<br>') + '<br>This undoes g = G − l<sub>1</sub> + e from Stage 2, rounded to whole seconds.',
     });
 
@@ -633,10 +758,10 @@
       cls: 'result',
       title: 'Result',
       formula: 'X<sub>c</sub> = Y · C / (C − L)',
-      body: r.finalPhases.map((p, i) => `Phase ${i + 1} (${p.label}): G = ${p.green}, Y = ${fmt(p.yellow)}, AR = ${fmt(p.allRed)}`).join('<br>') +
-            `<br>Cycle C = <b>${r.finalCycle} s</b>` +
+      body: r.order.map((p) => { const tm = r.finalTiming[p]; return `φ${p} ${r.phase[p].label}: G = ${tm.green}, Y = ${fmt(tm.yellow)}, AR = ${fmt(tm.allRed)}`; }).join('<br>') +
+            `<br>Cycle C = <b>${r.finalCycle} s</b> <span class="note">(rounding each green can move it a little from ${r.cycle} s)</span>` +
             `<br>X<sub>c</sub> = ${r.Y.toFixed(3)} × ${r.finalCycle} / (${r.finalCycle} − ${fmt(r.L)}) = <b>${r.Xc.toFixed(2)}</b>` +
-            '<br>Both critical lane groups end up with about the same v/c.',
+            '<br>The critical lane groups end up with about the same v/c.',
     });
 
     el('websterSteps').innerHTML = steps.map((st) => `
@@ -655,14 +780,17 @@
   // ---------- Live readouts ----------
   const intervalNames = { green: 'Green', yellow: 'Yellow', allRed: 'All-red' };
   function updateStatus(s) {
-    el('stPhase').textContent = `Phase ${s.phaseIndex + 1} (${settings.phases[s.phaseIndex].label})`;
-    el('stInterval').textContent = intervalNames[s.interval];
-    el('stInterval').className = `pill ${s.interval}`;
-    el('stRemaining').textContent = `${s.remaining.toFixed(1)} s`;
+    el('stBarrier').textContent = `${s.barrier} (${s.barrier === 1 ? 'N–S' : 'E–W'})`;
     el('stCycle').textContent = `${s.timeInCycle.toFixed(1)} / ${fmt(s.cycleLength)} s`;
+    s.rings.forEach((r, k) => {
+      el(`stRing${k + 1}`).innerHTML = `<span class="pill ${r.interval}">${intervalNames[r.interval]}</span>φ${r.phase} ${Signal.phaseLabel(r.phase)} · ${r.remaining.toFixed(1)} s`;
+    });
 
     const cursor = document.getElementById('cursor');
     if (cursor) cursor.style.left = `${(s.timeInCycle / s.cycleLength) * 100}%`;
+    for (const b of diagram.querySelectorAll('.ring-block')) {
+      b.classList.toggle('now', s.rings.some((r) => r.phase === Number(b.dataset.ringPhase)));
+    }
   }
 
   // ---------- The animation loop ----------
@@ -682,8 +810,8 @@
     Traffic.advance(state.sim, state.t);
     Draw.updateVehicles(state.sim, simDt);
 
-    const signalState = Signal.stateAt(state.t, settings.phases);
-    Draw.render(ctx, scale, settings.phases, signalState, state.sim);
+    const signalState = Signal.stateAt(state.sim.plan, state.t);
+    Draw.render(ctx, scale, state.sim.plan, state.sim);
     updateStatus(signalState);
 
     // Rebuilding the performance cards 60 times a second is wasteful;
@@ -697,6 +825,7 @@
   }
 
   renderLayoutLabels();
+  renderLeftControls();
   renderDiagram();
   renderFormulas();
   renderPerformance();

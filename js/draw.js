@@ -276,7 +276,7 @@ const Draw = (function () {
   }
 
   // ---------- Markings for one leg, drawn in its own frame ----------
-  function drawLeg(ctx, leg, lanes, indication) {
+  function drawLeg(ctx, leg, lanes, ind, blinkOn) {
     const { nIn, nOut, medianOut, crosswalkTop, stopY } = leg;
     const solidFrom = stopY - 90; // lane lines turn solid near the stop bar
 
@@ -322,8 +322,19 @@ const Draw = (function () {
 
     // Stop bar, tinted with the signal color so you can see the
     // indication at a glance. (Real stop bars are always white.)
-    ctx.fillStyle = COLORS[indication];
+    // A left-turn lane with its own arrow gets the arrow's color.
+    ctx.fillStyle = COLORS[ind.ball];
     ctx.fillRect(left, stopY, nIn * LANE, 5);
+    if (ind.arrow && nIn > 1) {
+      ctx.fillStyle = arrowColor(ind.arrow, blinkOn) || COLORS.lampOff;
+      ctx.fillRect(CENTER - LANE, stopY, LANE, 5);
+    }
+  }
+
+  // Color of a left-turn arrow; a flashing yellow arrow is off half the time.
+  function arrowColor(arrow, blinkOn) {
+    if (arrow === 'flash') return blinkOn ? COLORS.yellow : null;
+    return COLORS[arrow];
   }
 
   // ---------- A three-lamp signal head, always drawn upright ----------
@@ -347,6 +358,42 @@ const Draw = (function () {
       ctx.fillStyle = lit ? COLORS[lamp.color] : COLORS.lampOff;
       ctx.beginPath();
       ctx.arc(cx, cy + lamp.dy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /*
+   * Left-turn signal head: red, yellow and green ARROWS. A flashing yellow
+   * arrow means "you may turn left, but yield to oncoming traffic". The
+   * arrows point left as the driver sees them, whichever way the road runs.
+   */
+  function drawArrowHead(ctx, cx, cy, arrow, blinkOn) {
+    ctx.fillStyle = COLORS.headBody;
+    roundedRect(ctx, cx - 10, cy - 26, 20, 52, 6);
+    ctx.fill();
+    const lamps = [
+      { color: 'red', dy: -16 },
+      { color: 'yellow', dy: 0 },
+      { color: 'green', dy: 16 },
+    ];
+    for (const lamp of lamps) {
+      let lit = lamp.color === arrow;
+      if (arrow === 'flash' && lamp.color === 'yellow') lit = blinkOn;
+      const color = lit ? COLORS[lamp.color] : '#4b5157';
+      ctx.save();
+      if (lit) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
+      ctx.fillStyle = color;
+      const y = cy + lamp.dy;
+      ctx.beginPath(); // arrow pointing left
+      ctx.moveTo(cx - 7, y);
+      ctx.lineTo(cx - 1, y - 6);
+      ctx.lineTo(cx - 1, y - 2.5);
+      ctx.lineTo(cx + 7, y - 2.5);
+      ctx.lineTo(cx + 7, y + 2.5);
+      ctx.lineTo(cx - 1, y + 2.5);
+      ctx.lineTo(cx - 1, y + 6);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
@@ -477,41 +524,48 @@ const Draw = (function () {
     ctx.fillText(text, x, y + 1);
   }
 
-  // Text box in the bottom-left corner describing what the signal is doing.
-  function drawBanner(ctx, phases, state) {
+  // Text box in the bottom-left corner: what each ring of the controller is doing.
+  function drawBanner(ctx, plan, time) {
     const names = { green: 'GREEN', yellow: 'YELLOW', allRed: 'ALL-RED' };
-    const colorKey = state.interval === 'allRed' ? 'red' : state.interval;
-    const phase = phases[state.phaseIndex];
+    const state = Signal.stateAt(plan, time);
 
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    roundedRect(ctx, 10, SIZE - 70, 176, 60, 10);
+    roundedRect(ctx, 10, SIZE - 84, 226, 74, 10);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(`Phase ${state.phaseIndex + 1} · ${phase.label}`, 22, SIZE - 47);
+    ctx.fillText(`Barrier ${state.barrier} · ${state.timeInCycle.toFixed(0)} of ${plan.C.toFixed(0)} s`, 22, SIZE - 63);
 
-    ctx.fillStyle = COLORS[colorKey];
-    ctx.beginPath();
-    ctx.arc(28, SIZE - 27, 6, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#111827';
-    ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText(`${names[state.interval]}  ${state.remaining.toFixed(1)} s`, 42, SIZE - 21);
+    state.rings.forEach((r, k) => {
+      const y = SIZE - 40 + k * 22;
+      ctx.fillStyle = COLORS[r.interval === 'allRed' ? 'red' : r.interval];
+      ctx.beginPath();
+      ctx.arc(28, y - 5, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.fillText(`φ${r.phase} ${Signal.phaseLabel(r.phase)}`, 42, y);
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillText(`${names[r.interval]} ${r.remaining.toFixed(1)}`, 150, y);
+    });
   }
 
   // ---------- Draw one complete frame ----------
-  function render(ctx, scale, phases, state, sim) {
+  function render(ctx, scale, plan, sim) {
     const geo = geometry(sim);
+    const time = sim.time;
+    const blinkOn = Math.floor(time * 2) % 2 === 0; // flashing arrow: on for 0.5 s, off for 0.5 s
     ctx.setTransform(scale, 0, 0, scale, 0, 0); // world units -> screen pixels
     drawGround(ctx, geo);
 
+    const ind = {};
     for (const ap of sim.approaches) {
-      const indication = Signal.indicationFor(ap.approach, state);
-      inRotatedFrame(ctx, ANGLE[ap.approach.id], () => drawLeg(ctx, geo.legs[ap.approach.id], ap.lanes, indication));
+      const id = ap.approach.id;
+      ind[id] = Signal.indications(plan, id, time);
+      inRotatedFrame(ctx, ANGLE[id], () => drawLeg(ctx, geo.legs[id], ap.lanes, ind[id], blinkOn));
     }
 
     drawVehicles(ctx, sim, geo); // after the markings, so cars sit on top of them
@@ -519,12 +573,16 @@ const Draw = (function () {
     for (const ap of sim.approaches) {
       const approach = ap.approach;
       const leg = geo.legs[approach.id];
-      const indication = Signal.indicationFor(approach, state);
       const angle = ANGLE[approach.id];
 
       // Signal head sits on the driver's right, just before the stop bar.
       const head = rotatePoint(leg.boxLeft - 26, leg.stopY - 30, angle);
-      drawSignalHead(ctx, head.x, head.y, indication);
+      drawSignalHead(ctx, head.x, head.y, ind[approach.id].ball);
+      // With a protected left: an arrow head next to it, further from the road.
+      if (ind[approach.id].arrow) {
+        const arrowHead = rotatePoint(leg.boxLeft - 50, leg.stopY - 30, angle);
+        drawArrowHead(ctx, arrowHead.x, arrowHead.y, ind[approach.id].arrow, blinkOn);
+      }
 
       const badge = rotatePoint(CENTER - (leg.nIn * LANE) / 2, 22, angle);
       drawBadge(ctx, badge.x, badge.y, approach.id);
@@ -533,7 +591,7 @@ const Draw = (function () {
       drawQueueLabel(ctx, label.x, label.y, Traffic.queueLength(ap, sim.time));
     }
 
-    drawBanner(ctx, phases, state);
+    drawBanner(ctx, plan, time);
   }
 
   return { SIZE, TRAVEL_TIME, render, updateVehicles, clearVehicles };
