@@ -12,6 +12,8 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 
 ## Features
 
+- Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
+  formula, symbol and HCM number; the page remembers your choice
 - Top-down animated intersection with an 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
 - Fixed-time or actuated control: minimum and maximum greens, passage time, gap-out, max-out,
   skipped left-turn phases, a "what actually happened" strip, and a fixed-time vs actuated comparison
@@ -73,6 +75,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/ramp.js` | Ramp metering: freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
 | `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
 | `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
+| `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |
 | `js/corridor-app.js` | The corridor page: street view, time-space diagram, inputs and formulas |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |

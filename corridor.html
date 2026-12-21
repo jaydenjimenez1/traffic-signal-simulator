@@ -8,12 +8,14 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="corridor-page">
+  <script src="js/show-math.js"></script>
   <header class="site-header">
     <div class="wrap header-row">
       <div>
         <h1>Corridor Coordination</h1>
-        <p class="tagline">Time a row of signals so cars catch a green wave, and see why it's hard to do in both directions</p>
+        <p class="tagline">Time a row of traffic lights so drivers hit green after green, and see why that's hard to do both ways</p>
       </div>
+      <div class="header-tools">
       <nav class="site-nav" aria-label="Site">
         <a href="./">Simulator</a>
         <a href="ramp.html">Ramp meter</a>
@@ -21,10 +23,22 @@
         <a href="about.html">About</a>
         <a href="tests/">Tests</a>
       </nav>
+        <button class="math-toggle" type="button" data-math-toggle aria-pressed="false">Show the math</button>
+      </div>
     </div>
   </header>
 
   <main class="wrap layout">
+    <section class="card full intro">
+      <h2>How to use this page</h2>
+      <ol class="intro-steps">
+        <li><b>Watch the street.</b> Blue cars drive east (right), orange cars drive west (left), through a row of traffic lights.</li>
+        <li><b>Time the lights.</b> Use the buttons to give one direction a <b>green wave</b>, so each light turns green just as the cars get there, or find the best timing for both.</li>
+        <li><b>Compare.</b> The table shows how long drivers wait and how often they stop, against lights that all turn green at once.</li>
+      </ol>
+      <p class="tip">The catch: a light that turns green just in time for eastbound cars is often red for the westbound ones.</p>
+    </section>
+
     <!-- ===== Street view and time-space diagram ===== -->
     <section class="card full">
       <canvas id="street" role="img" aria-label="A street seen from above with a row of signals. Eastbound cars drive to the right in the lower lane, westbound cars to the left in the upper lane."></canvas>
@@ -32,8 +46,8 @@
         <button id="playPause" class="btn primary" type="button">Pause</button>
         <label class="speed">Show
           <select id="scenario">
-            <option value="mine">Your offsets</option>
-            <option value="zero">No coordination</option>
+            <option value="mine">Your timing</option>
+            <option value="zero">All green at once</option>
           </select>
         </label>
         <label class="speed">Speed
@@ -46,15 +60,15 @@
         </label>
       </div>
 
-      <h2 class="compare-title">Time-space diagram</h2>
-      <p class="hint">Time goes right and distance goes up. Each signal is a row: green when the main street may go, red when it may not.
-        A car's path is a line: sloped while it drives, flat while it waits. The shaded strips are the <b>green bands</b>, where a car
-        can drive the whole street at the progression speed without stopping. Click or tap the diagram to move the street view to that time.</p>
+      <h2 class="compare-title">Every car's trip, in one picture</h2>
+      <p class="hint">Time goes right; going up means going east. Each light is a green-and-red row. Each car is a line:
+        <b>slanted while it drives, flat while it waits</b> at a red. The shaded strips are the <b>green waves</b>: start inside
+        one and you make every light. Tap the picture to jump the street view to that moment.</p>
       <div class="ts-legend" id="tsLegend"></div>
       <div class="control-row">
         <label><input type="checkbox" id="showEB" checked> Eastbound cars</label>
         <label><input type="checkbox" id="showWB" checked> Westbound cars</label>
-        <label><input type="checkbox" id="showBands" checked> Green bands</label>
+        <label><input type="checkbox" id="showBands" checked> Green waves</label>
       </div>
       <div class="ts-wrap" id="tsWrap"></div>
       <div class="tp-tip" id="tsTip" hidden></div>
@@ -63,30 +77,36 @@
     <!-- ===== Inputs ===== -->
     <section class="card controls-card">
       <h2>Street and traffic</h2>
-      <p class="hint">One lane each way. Every signal uses the same cycle length so the pattern repeats.</p>
+      <p class="hint">One lane each way. Every light goes through its greens and reds on the same schedule length (the cycle), so the pattern repeats.</p>
       <div class="settings-grid">
-        <label>Progression speed <span class="sym">v</span><span class="unit">mph</span>
+        <label>Speed limit <span class="sym">v</span><span class="unit">mph</span>
           <input type="number" data-p="speed" value="35" min="20" max="60" step="1"></label>
         <label>Cycle length <span class="sym">C</span><span class="unit">s</span>
           <input type="number" data-p="cycle" value="90" min="40" max="180" step="1"></label>
-        <label>Saturation flow <span class="sym">s</span><span class="unit">veh/h/lane</span>
-          <input type="number" data-p="satFlow" value="1800" min="1200" max="2000" step="50"></label>
-        <label>Eastbound demand <span class="sym">v<sub>EB</sub></span><span class="unit">veh/h</span>
+        <label>Eastbound traffic <span class="sym">v<sub>EB</sub></span><span class="unit">cars/h</span>
           <input type="number" data-p="demandEB" value="600" min="0" max="1500" step="50"></label>
-        <label>Westbound demand <span class="sym">v<sub>WB</sub></span><span class="unit">veh/h</span>
+        <label>Westbound traffic <span class="sym">v<sub>WB</sub></span><span class="unit">cars/h</span>
           <input type="number" data-p="demandWB" value="500" min="0" max="1500" step="50"></label>
       </div>
+      <details class="advanced">
+        <summary>Advanced: how fast cars leave a red light</summary>
+        <div class="settings-grid">
+          <label>Saturation flow <span class="sym">s</span><span class="unit">cars/h/lane</span>
+            <input type="number" data-p="satFlow" value="1800" min="1200" max="2000" step="50"></label>
+        </div>
+      </details>
       <p class="error" role="alert" hidden></p>
     </section>
 
     <section class="card controls-card">
-      <h2>Signals</h2>
-      <p class="hint">Signal 1 is the west end. Offset = when the main-street green starts, in seconds after signal 1's green starts.</p>
+      <h2>Traffic lights</h2>
+      <p class="hint">Light 1 is at the west end. <b>Green</b> = how long this street gets green each cycle.
+        <b>Offset</b> = how many seconds after light 1 this light turns green. The offsets are what makes a green wave.</p>
       <div class="table-scroll">
         <table class="timing-table signal-table" id="signalTable"></table>
       </div>
       <div class="control-row">
-        <button id="addSignal" class="btn" type="button">Add a signal</button>
+        <button id="addSignal" class="btn" type="button">Add a light</button>
         <button id="removeSignal" class="btn" type="button">Remove the last</button>
       </div>
       <h3 class="compare-title">Set the offsets</h3>
@@ -94,18 +114,26 @@
         <button class="btn" type="button" data-offsets="EB">Green wave eastbound</button>
         <button class="btn" type="button" data-offsets="WB">Green wave westbound</button>
         <button class="btn primary" type="button" data-offsets="both">Best for both ways</button>
-        <button class="btn" type="button" data-offsets="zero">No coordination (all 0)</button>
+        <button class="btn" type="button" data-offsets="zero">All green at once</button>
       </div>
       <p class="status-text" id="offsetStatus" aria-live="polite"></p>
     </section>
 
     <!-- ===== Results ===== -->
     <section class="card full">
-      <h2>Your offsets vs. no coordination</h2>
-      <p class="hint">One simulated hour after a 10-minute warm-up, with the same random cars for both. A car counts as stopped at a signal if it waits more than 2 s.</p>
+      <h2>Your timing vs. all green at once</h2>
+      <p class="hint">A simulated hour with exactly the same cars both times. A car counts as stopped if it waits more than 2 seconds at a light.</p>
       <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
       <div class="table-scroll"><table class="compare" id="results"></table></div>
       <p class="hint" id="resultNote"></p>
+    </section>
+
+    <section class="card full math-cta">
+      <div>
+        <h2>How is all this worked out?</h2>
+        <p>Every number on this page comes from a formula. Show the math to see each one, with your numbers plugged in.</p>
+      </div>
+      <button class="btn primary" type="button" data-math-toggle="scroll" aria-pressed="false">Show the math</button>
     </section>
 
     <!-- ===== Math ===== -->

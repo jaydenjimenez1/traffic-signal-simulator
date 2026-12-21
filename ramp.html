@@ -8,12 +8,14 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="ramp-page">
+  <script src="js/show-math.js"></script>
   <header class="site-header">
     <div class="wrap header-row">
       <div>
         <h1>Ramp Metering</h1>
-        <p class="tagline">A freeway on-ramp with a signal that lets cars in one at a time, so the merge doesn't break down</p>
+        <p class="tagline">A traffic light on a freeway on-ramp lets cars on a few at a time, so the freeway doesn't jam</p>
       </div>
+      <div class="header-tools">
       <nav class="site-nav" aria-label="Site">
         <a href="./">Simulator</a>
         <a href="ramp.html" aria-current="page">Ramp meter</a>
@@ -21,10 +23,23 @@
         <a href="about.html">About</a>
         <a href="tests/">Tests</a>
       </nav>
+        <button class="math-toggle" type="button" data-math-toggle aria-pressed="false">Show the math</button>
+      </div>
     </div>
   </header>
 
   <main class="wrap layout">
+    <section class="card full intro">
+      <h2>How to use this page</h2>
+      <ol class="intro-steps">
+        <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway turns dark where cars slow down; the on-ramp joins on the right.</li>
+        <li><b>Change the meter.</b> Pick no meter, a fixed rate, or one that adjusts itself, and try different amounts of traffic.</li>
+        <li><b>Compare.</b> The table shows how much time everyone lost, with your meter and with no meter at all.</li>
+      </ol>
+      <p class="tip">Why it works: when too many cars squeeze in at once, the merge jams and the freeway carries <i>fewer</i> cars.
+        Holding ramp cars back for a minute or two keeps it flowing for everyone.</p>
+    </section>
+
     <!-- ===== Animation ===== -->
     <section class="card sim-card">
       <canvas id="freeway" role="img" aria-label="A freeway seen from above with an on-ramp joining on the right. The road is shaded by speed; queued cars wait at the ramp meter."></canvas>
@@ -59,56 +74,65 @@
 
     <!-- ===== Inputs ===== -->
     <section class="card controls-card">
-      <h2>Freeway and demand</h2>
-      <p class="hint">The peak hour runs from minute 45 to 105. Demand rises from the shoulder level over 15 minutes before it and falls over 15 minutes after.</p>
+      <h2>Freeway and traffic</h2>
+      <p class="hint">The busiest hour runs from minute 45 to 105. Traffic builds up to it over 15 minutes and eases off over 15 minutes after.</p>
       <div class="settings-grid">
         <label>Freeway lanes <span class="sym">N</span><span class="unit">lanes</span>
           <input type="number" data-p="mainLanes" value="3" min="2" max="5" step="1"></label>
         <label>Free-flow speed <span class="sym">v<sub>f</sub></span><span class="unit">mph</span>
           <input type="number" data-p="ffs" value="65" min="55" max="75" step="5"></label>
-        <label>Jam density <span class="sym">k<sub>jam</sub></span><span class="unit">veh/mi/lane</span>
-          <input type="number" data-p="jamDensity" value="190" min="150" max="250" step="10"></label>
-        <label>Capacity drop <span class="sym">δ</span><span class="unit">%</span>
-          <input type="number" data-p="capDrop" value="10" min="0" max="25" step="1"></label>
-        <label>Mainline demand <span class="sym">v<sub>up</sub></span><span class="unit">veh/h, peak</span>
+        <label>Freeway traffic <span class="sym">v<sub>up</sub></span><span class="unit">cars/h, busiest hour</span>
           <input type="number" data-p="upstream" value="6300" min="0" max="12000" step="100"></label>
-        <label>Ramp demand <span class="sym">v<sub>ramp</sub></span><span class="unit">veh/h, peak</span>
+        <label>On-ramp traffic <span class="sym">v<sub>ramp</sub></span><span class="unit">cars/h, busiest hour</span>
           <input type="number" data-p="ramp" value="800" min="0" max="3000" step="50"></label>
-        <label>Shoulder demand<span class="unit">% of peak</span>
+        <label>Traffic before and after<span class="unit">% of the busiest hour</span>
           <input type="number" data-p="shoulder" value="70" min="20" max="100" step="5"></label>
         <label>Ramp lanes at the meter <span class="sym">n<sub>r</sub></span><span class="unit">lanes</span>
           <input type="number" data-p="rampLanes" value="2" min="1" max="2" step="1"></label>
-        <label>Ramp storage length <span class="sym">L<sub>r</sub></span><span class="unit">ft</span>
+        <label>Ramp length for waiting cars <span class="sym">L<sub>r</sub></span><span class="unit">ft</span>
           <input type="number" data-p="storageFt" value="2000" min="200" max="5000" step="100"></label>
       </div>
+      <details class="advanced">
+        <summary>Advanced: how the freeway jams</summary>
+        <p class="hint"><b>Jam density</b>: how tightly cars pack in a stopped jam. <b>Capacity drop</b>: how many fewer cars a jammed
+          merge lets through than a flowing one. The defaults are typical.</p>
+        <div class="settings-grid">
+          <label>Jam density <span class="sym">k<sub>jam</sub></span><span class="unit">cars/mi/lane</span>
+            <input type="number" data-p="jamDensity" value="190" min="150" max="250" step="10"></label>
+          <label>Capacity drop <span class="sym">δ</span><span class="unit">%</span>
+            <input type="number" data-p="capDrop" value="10" min="0" max="25" step="1"></label>
+        </div>
+      </details>
       <p class="error" role="alert" hidden></p>
     </section>
 
     <section class="card controls-card">
       <h2>Ramp meter</h2>
-      <p class="hint">A ramp meter is a red–green signal that lets one car per lane go on each green.</p>
+      <p class="hint">A red–green light at the end of the ramp that lets one car per lane go on each green.
+        <b>Fixed rate</b> lets on the same number of cars all the time. <b>Responsive</b> watches the freeway and lets on
+        just enough to fill the room that's left.</p>
       <div class="control-row">
         <label>Meter
           <select id="meter">
             <option value="none">No meter</option>
             <option value="fixed" selected>Fixed rate</option>
-            <option value="responsive">Responsive (demand–capacity)</option>
+            <option value="responsive">Responsive</option>
           </select>
         </label>
       </div>
       <div class="settings-grid">
-        <label class="meter-fixed">Meter rate <span class="sym">r</span><span class="unit">veh/h, all ramp lanes</span>
+        <label class="meter-fixed">Cars let on <span class="sym">r</span><span class="unit">cars/h, all ramp lanes</span>
           <input type="number" data-p="rate" value="750" min="240" max="1800" step="10"></label>
-        <label class="meter-resp">Aim for <span class="sym">margin</span><span class="unit">% of merge capacity</span>
+        <label class="meter-resp">Fill the freeway to <span class="sym">margin</span><span class="unit">% of what it can carry</span>
           <input type="number" data-p="margin" value="99" min="80" max="100" step="0.5"></label>
-        <label class="meter-any">Queue override at<span class="unit">% of storage</span>
+        <label class="meter-any">Override when the ramp is<span class="unit">% full</span>
           <input type="number" data-p="overridePct" value="90" min="50" max="100" step="5"></label>
       </div>
       <div class="control-row meter-any">
-        <label><input type="checkbox" id="override" checked> Queue override: let more cars in when the ramp queue is nearly full</label>
+        <label><input type="checkbox" id="override" checked> Override: let more cars on when the ramp line is about to back up onto the street</label>
       </div>
       <div class="control-row meter-fixed">
-        <button id="dcBtn" class="btn" type="button">Use r = Q − v<sub>up</sub></button>
+        <button id="dcBtn" class="btn" type="button">Fill the room that's left</button>
         <span class="status-text" id="dcText"></span>
       </div>
       <p class="hint" id="meterNote"></p>
@@ -117,7 +141,7 @@
     <!-- ===== Results ===== -->
     <section class="card full">
       <h2>Your meter vs. no meter</h2>
-      <p class="hint">The same 2.5 hours of traffic, run twice. Delay counts everyone: on the freeway, on the ramp, and in any queue that runs back past the 2 miles shown.</p>
+      <p class="hint">The same 2½ hours of traffic, run twice. Time lost counts everyone: on the freeway, waiting on the ramp, and stuck in any jam that backs up past the 2 miles shown.</p>
       <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
       <div class="table-scroll"><table class="compare" id="results"></table></div>
       <p class="hint" id="resultNote"></p>
@@ -127,8 +151,17 @@
       <div class="tp-tip" id="chartTip" hidden></div>
 
       <h3 class="compare-title">Speed along the freeway over time</h3>
-      <p class="hint">Each picture is the whole run: time goes right, and distance goes up in the direction of travel, so cars drive upward. The dashed line is the merge. A dark band spreading downward from it is a queue growing back up the freeway, against the traffic.</p>
+      <p class="hint">Each picture is the whole run. Time goes right and cars drive upward; the dashed line is where the ramp joins.
+        Dark means slow. A dark patch spreading down from the dashed line is a jam growing back up the freeway.</p>
       <div class="heatmaps" id="heatmaps"></div>
+    </section>
+
+    <section class="card full math-cta">
+      <div>
+        <h2>How is all this worked out?</h2>
+        <p>Every number on this page comes from a formula. Show the math to see each one, with your numbers plugged in.</p>
+      </div>
+      <button class="btn primary" type="button" data-math-toggle="scroll" aria-pressed="false">Show the math</button>
     </section>
 
     <!-- ===== Math ===== -->
