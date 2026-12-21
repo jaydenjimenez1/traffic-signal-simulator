@@ -5,7 +5,10 @@
  * rounded, so most checks use a small tolerance (e.g. ± 0.01).
  *
  * The "default" example is the simulator's starting setup:
- *   Phase 1 (N–S): G = 30, Y = 4, AR = 2     Phase 2 (E–W): G = 25, Y = 4, AR = 2
+ *   N–S through phases (φ2, φ6): G = 30, Y = 4, AR = 2
+ *   E–W through phases (φ4, φ8): G = 25, Y = 4, AR = 2
+ *   All left turns permitted, so the left-turn phases (φ1, φ3, φ5, φ7) are skipped
+ *   and the signal works like the old two-phase signal: C = 36 + 31 = 67 s.
  *   s = 1900 veh/h/lane, l1 = 2 s, e = 2 s
  *   Volumes: N 500, S 450, E 300, W 350 veh/h, one through lane each (no turns)
  */
@@ -13,10 +16,17 @@ const { test } = TestRunner;
 
 function defaultSettings() {
   return {
-    phases: [
-      { label: 'N–S', green: 30, yellow: 4, allRed: 2 },
-      { label: 'E–W', green: 25, yellow: 4, allRed: 2 },
-    ],
+    // NEMA phases: 1, 5 = N–S lefts; 2, 6 = N–S throughs; 3, 7 = E–W lefts; 4, 8 = E–W throughs
+    timing: {
+      1: { green: 10, yellow: 3, allRed: 1 }, 2: { green: 30, yellow: 4, allRed: 2 },
+      3: { green: 10, yellow: 3, allRed: 1 }, 4: { green: 25, yellow: 4, allRed: 2 },
+      5: { green: 10, yellow: 3, allRed: 1 }, 6: { green: 30, yellow: 4, allRed: 2 },
+      7: { green: 10, yellow: 3, allRed: 1 }, 8: { green: 25, yellow: 4, allRed: 2 },
+    },
+    leftTurns: {
+      N: { mode: 'permitted', lag: false }, S: { mode: 'permitted', lag: false },
+      E: { mode: 'permitted', lag: false }, W: { mode: 'permitted', lag: false },
+    },
     // One through-only lane per approach, exactly the Stage 1–6 setup.
     demand: {
       N: { lanes: 1, L: 0, T: 500, R: 0 },
@@ -35,32 +45,35 @@ function defaultSettings() {
 /* ======================= Signal timing (Stage 1) ======================= */
 
 test('Cycle length: C = Σ (G + Y + AR)', (t) => {
-  // S1 = 30 + 4 + 2 = 36 s;  S2 = 25 + 4 + 2 = 31 s;  C = 36 + 31 = 67 s
-  const p = defaultSettings().phases;
-  t.equal('Phase 1 duration S1', Signal.phaseDuration(p[0]), 36);
-  t.equal('Phase 2 duration S2', Signal.phaseDuration(p[1]), 31);
-  t.equal('Cycle length C', Signal.cycleLength(p), 67);
-  t.equal('Phase 2 starts at', Signal.phaseStart(p, 1), 36);
+  // S = G + Y + AR:  N–S 30 + 4 + 2 = 36 s;  E–W 25 + 4 + 2 = 31 s;  C = 36 + 31 = 67 s
+  const s = defaultSettings();
+  t.equal('φ2 duration', Signal.phaseDuration(s.timing[2]), 36);
+  t.equal('φ4 duration', Signal.phaseDuration(s.timing[4]), 31);
+  t.equal('Sum of a list of phases', Signal.cycleLength([s.timing[2], s.timing[4]]), 67);
+  const plan = Signal.buildPlan(s);
+  t.equal('Cycle length C from the plan', plan.C, 67);
+  t.equal('Barrier 2 (E–W) starts at', plan.barriers[1].start, 36);
+  t.equal('Phases that run', plan.order.join(','), '2,6,4,8');
 });
 
 test('Signal state at chosen moments', (t) => {
-  // Phase 1: green 0–30, yellow 30–34, all-red 34–36. Phase 2: green 36–61, yellow 61–65, all-red 65–67.
-  const p = defaultSettings().phases;
-  const at = (time) => Signal.stateAt(time, p);
-  t.equal('t = 0 → phase 1', at(0).phaseIndex, 0);
-  t.equal('t = 0 → green', at(0).interval, 'green');
-  t.equal('t = 30 → yellow', at(30).interval, 'yellow');
-  t.close('t = 30 → 4 s of yellow left', at(30).remaining, 4, 1e-9);
-  t.equal('t = 35 → all-red', at(35).interval, 'allRed');
-  t.equal('t = 36 → phase 2', at(36).phaseIndex, 1);
-  t.equal('t = 36 → green', at(36).interval, 'green');
-  // 100 s is 100 − 67 = 33 s into the second cycle → phase 1 yellow, 34 − 33 = 1 s left
-  t.equal('t = 100 → yellow', at(100).interval, 'yellow');
-  t.close('t = 100 → 1 s left', at(100).remaining, 1, 1e-9);
-  // Approach indications while phase 1 is green
-  const s0 = at(5);
-  t.equal('North sees green', Signal.indicationFor(Signal.APPROACHES[0], s0), 'green');
-  t.equal('East sees red', Signal.indicationFor(Signal.APPROACHES[2], s0), 'red');
+  // N–S: green 0–30, yellow 30–34, all-red 34–36. E–W: green 36–61, yellow 61–65, all-red 65–67.
+  const plan = Signal.buildPlan(defaultSettings());
+  const ring1 = (time) => Signal.stateAt(plan, time).rings[0];
+  t.equal('t = 0 → φ2', ring1(0).phase, 2);
+  t.equal('t = 0 → green', ring1(0).interval, 'green');
+  t.equal('t = 30 → yellow', ring1(30).interval, 'yellow');
+  t.close('t = 30 → 4 s of yellow left', ring1(30).remaining, 4, 1e-9);
+  t.equal('t = 35 → all-red', ring1(35).interval, 'allRed');
+  t.equal('t = 36 → φ4', ring1(36).phase, 4);
+  t.equal('t = 36 → green', ring1(36).interval, 'green');
+  // 100 s is 100 − 67 = 33 s into the second cycle → φ2 yellow, 34 − 33 = 1 s left
+  t.equal('t = 100 → yellow', ring1(100).interval, 'yellow');
+  t.close('t = 100 → 1 s left', ring1(100).remaining, 1, 1e-9);
+  // What drivers see while N–S is green
+  t.equal('North sees green', Signal.indications(plan, 'N', 5).ball, 'green');
+  t.equal('East sees red', Signal.indications(plan, 'E', 5).ball, 'red');
+  t.equal('Permitted left → no arrow', Signal.indications(plan, 'N', 5).arrow, null);
 });
 
 /* ================= Arrivals and discharge (Stage 2) ================= */
@@ -70,8 +83,9 @@ test('Saturation headway and effective green', (t) => {
   // g1 = G − l1 + e = 30 − 2 + 2 = 30 s;  g2 = 25 − 2 + 2 = 25 s
   const s = defaultSettings();
   t.close('h = 3600 / 1900', Traffic.saturationHeadway(1900), 1.8947, 0.0001);
-  t.close('g1 = 30 − 2 + 2', Traffic.effectiveGreen(s.phases[0], s), 30, 1e-9);
-  t.close('g2 = 25 − 2 + 2', Traffic.effectiveGreen(s.phases[1], s), 25, 1e-9);
+  t.close('g1 = 30 − 2 + 2', Traffic.effectiveGreen(s.timing[2], s), 30, 1e-9);
+  t.close('g2 = 25 − 2 + 2', Traffic.effectiveGreen(s.timing[4], s), 25, 1e-9);
+  t.close('Same g in the timing plan', Signal.buildPlan(s).phases[4].g, 25, 1e-9);
   // e can't be longer than the yellow: Y = 3, e = 4 → e is capped at 3 → g = 30 − 2 + 3 = 31
   const capped = { ...s, yellowUsed: 4 };
   t.close('e capped at Y: g = 30 − 2 + 3', Traffic.effectiveGreen({ green: 30, yellow: 3, allRed: 2 }, capped), 31, 1e-9);
@@ -104,12 +118,13 @@ test('Random arrivals average out to the set volume', (t) => {
 });
 
 test('Effective-green window: when a vehicle may cross', (t) => {
-  // Phase 2 (E–W) green starts at 36 → window opens 36 + l1 = 38, closes 36 + 25 + e = 63.
-  const s = defaultSettings();
-  t.equal('Phase 1 window opens at 0 + 2', Traffic.nextDischargeTime(s, 0, 0), 2);
-  t.equal('Phase 2, asked at 10 → waits until 38', Traffic.nextDischargeTime(s, 1, 10), 38);
-  t.equal('Phase 2, asked at 50 → may go now', Traffic.nextDischargeTime(s, 1, 50), 50);
-  t.equal('Phase 2, asked at 63 → next cycle 67 + 38', Traffic.nextDischargeTime(s, 1, 63), 105);
+  // E–W green starts at 36 → window opens 36 + l1 = 38, closes 36 + 25 + e = 63.
+  const plan = Signal.buildPlan(defaultSettings());
+  const ns = plan.movements.N.T, ew = plan.movements.E.T, C = plan.C;
+  t.equal('N–S window opens at 0 + 2', Traffic.nextDischargeTime(ns, C, 0), 2);
+  t.equal('E–W, asked at 10 → waits until 38', Traffic.nextDischargeTime(ew, C, 10), 38);
+  t.equal('E–W, asked at 50 → may go now', Traffic.nextDischargeTime(ew, C, 50), 50);
+  t.equal('E–W, asked at 63 → next cycle 67 + 38', Traffic.nextDischargeTime(ew, C, 63), 105);
 });
 
 test('Queue discharge: t_n = t_G + l1 + (n − 1)·h', (t) => {
@@ -223,7 +238,7 @@ test('Webster building blocks: textbook example', (t) => {
   // C_o = (1.5 × 10 + 5) / (1 − 0.55) = 20 / 0.45 = 44.44 s
   // C − L with C = 45: 35 s → g1 = 0.30/0.55 × 35 = 19.09 s, g2 = 0.25/0.55 × 35 = 15.91 s
   t.close('Optimum cycle C_o', Webster.optimalCycle(10, 0.55), 44.444, 0.001);
-  const g = Webster.splitGreens(45, 10, [0.30, 0.25]);
+  const g = Webster.splitGreens(45 - 10, [0.30, 0.25]);
   t.close('g1', g[0], 19.091, 0.001);
   t.close('g2', g[1], 15.909, 0.001);
   t.close('Greens use all of C − L', g[0] + g[1], 35, 1e-9);
@@ -239,23 +254,27 @@ test('Webster lost time per phase', (t) => {
 
 test('Webster suggestion for the simulator default', (t) => {
   // y: N 500/1900 = 0.2632, S 0.2368, E 0.1579, W 350/1900 = 0.1842
-  // Critical: phase 1 → N (0.2632), phase 2 → W (0.1842);  Y = 850/1900 = 0.4474
-  // L = 6 + 6 = 12 s
+  // Barrier 1: ring 1 φ2 (N) 0.2632 > ring 2 φ6 (S) 0.2368 → N is critical
+  // Barrier 2: ring 1 φ4 (E) 0.1579 < ring 2 φ8 (W) 0.1842 → W is critical
+  // Y = 0.2632 + 0.1842 = 850/1900 = 0.4474;  L = 6 + 6 = 12 s
   // C_o = (1.5 × 12 + 5) / (1 − 0.4474) = 23 / 0.5526 = 41.62 s → round up to 45 s
-  // C − L = 33 s;  g1 = 0.2632/0.4474 × 33 = 19.41 s;  g2 = 0.1842/0.4474 × 33 = 13.59 s
+  // C − L = 33 s;  g2 = 0.2632/0.4474 × 33 = 19.41 s;  g8 = 0.1842/0.4474 × 33 = 13.59 s
+  // The other ring gets the same barrier time: g6 = 19.41, g4 = 13.59
   // G = g + l1 − e = g → 19 s and 14 s;  final C = (19+4+2) + (14+4+2) = 45 s
   // X_c = 0.4474 × 45 / 33 = 0.610
   const r = Webster.suggest(defaultSettings());
-  t.equal('Critical lane group, phase 1', r.critical[0].id, 'N LTR');
-  t.equal('Critical lane group, phase 2', r.critical[1].id, 'W LTR');
+  t.equal('Critical phases', r.criticalPhases.join(','), '2,8');
+  t.equal('Critical lane group, barrier 1', r.phase[2].group, 'N LTR');
+  t.equal('Critical lane group, barrier 2', r.phase[8].group, 'W LTR');
   t.close('Y', r.Y, 0.4474, 0.0001);
   t.close('L', r.L, 12, 1e-9);
   t.close('C_o before rounding', r.rawCycle, 41.62, 0.01);
   t.equal('C rounded up to 5 s', r.cycle, 45);
-  t.close('g1', r.effectiveGreens[0], 19.41, 0.01);
-  t.close('g2', r.effectiveGreens[1], 13.59, 0.01);
-  t.equal('G1', r.greens[0].G, 19);
-  t.equal('G2', r.greens[1].G, 14);
+  t.close('g2', r.phase[2].g, 19.41, 0.01);
+  t.close('g8', r.phase[8].g, 13.59, 0.01);
+  t.close('g6 (same barrier as φ2)', r.phase[6].g, 19.41, 0.01);
+  t.equal('G2', r.phase[2].G, 19);
+  t.equal('G4', r.phase[4].G, 14);
   t.equal('Final cycle', r.finalCycle, 45);
   t.close('Critical v/c X_c', r.Xc, 0.610, 0.001);
 });
@@ -474,13 +493,180 @@ test('Webster with lane groups', (t) => {
   // X_c = 0.46064 × 45 / 33 = 0.628
   const s = stage7Settings({ N: { lanes: 3, L: 0, T: 1000, R: 0 } });
   const r = Webster.suggest(s);
-  t.equal('Critical lane group, phase 1', r.critical[0].id, 'N TR');
-  t.close('y of N TR', r.critical[0].y, 0.27643, 0.00001);
-  t.equal('Critical lane group, phase 2', r.critical[1].id, 'W LTR');
+  t.equal('Critical lane group, barrier 1', r.phase[2].group, 'N TR');
+  t.close('y of N TR', r.phase[2].y, 0.27643, 0.00001);
+  t.equal('Critical lane group, barrier 2', r.phase[8].group, 'W LTR');
   t.close('Y', r.Y, 0.46064, 0.00001);
   t.close('C_o', r.rawCycle, 42.64, 0.01);
   t.equal('C', r.cycle, 45);
-  t.equal('G1', r.greens[0].G, 20);
-  t.equal('G2', r.greens[1].G, 13);
+  t.equal('G2 (N–S)', r.phase[2].G, 20);
+  t.equal('G8 (E–W)', r.phase[8].G, 13);
   t.close('X_c', r.Xc, 0.628, 0.001);
+});
+
+/* ============ Protected left turns, ring-and-barrier (Stage 8) ============ */
+
+// Stage 8 example settings: defaults plus some approaches' demand and left-turn treatment.
+function stage8Settings(demand, leftTurns = {}) {
+  const s = stage7Settings(demand);
+  for (const id of Object.keys(leftTurns)) s.leftTurns[id] = leftTurns[id];
+  return s;
+}
+
+test('Ring-and-barrier plan with a leading protected left', (t) => {
+  // N left protected, leading (φ5 before φ6 in ring 2). Every other left permitted.
+  //   Barrier 1, ring 1: φ2 alone          → 30 + 4 + 2 = 36 s
+  //   Barrier 1, ring 2: φ5 then φ6        → (10 + 3 + 1) + (30 + 4 + 2) = 14 + 36 = 50 s
+  //   Barrier 1 lasts 50 s (the longer ring) → φ2 green is extended by 50 − 36 = 14 s to 44 s
+  //   Barrier 2: φ4 and φ8, 31 s each.  C = 50 + 31 = 81 s
+  // φ5 runs 0–14 (green 0–10, yellow 10–13, all-red 13–14), φ6 starts at 14.
+  const s = stage8Settings({ N: { lanes: 2, L: 0, T: 0, R: 0 } }, { N: { mode: 'protected', lag: false } });
+  const plan = Signal.buildPlan(s);
+  t.equal('Ring 2 order in barrier 1', plan.barriers[0].rings[1].join(','), '5,6');
+  t.equal('Cycle length', plan.C, 81);
+  t.equal('φ2 extension', plan.phases[2].extension, 14);
+  t.equal('φ2 green with extension', plan.phases[2].green, 44);
+  t.equal('φ6 starts', plan.phases[6].start, 14);
+  // Effective green of the arrow: g = G − l1 + e = 10 − 2 + 2 = 10 s, window 2 → 12
+  t.close('φ5 effective green', plan.phases[5].g, 10, 1e-9);
+  t.equal('φ5 window closes', plan.phases[5].window.close, 12);
+  // What drivers see
+  const show = (id, time) => { const x = Signal.indications(plan, id, time); return `${x.ball}/${x.arrow}`; };
+  t.equal('t = 5: N ball and arrow green', show('N', 5), 'green/green');
+  t.equal('t = 11: N arrow yellow', show('N', 11), 'green/yellow');
+  t.equal('t = 20: N arrow red (protected only)', show('N', 20), 'green/red');
+  t.equal('t = 5: S still red', show('S', 5), 'red/null');
+  t.equal('t = 20: S green', show('S', 20), 'green/null');
+});
+
+test('Protected left capacity: c = (s0 / E_LP) · g / C', (t) => {
+  // s_prot = 1900 / 1.05 = 1809.52 veh/h;  g = 10 s;  C = 81 s
+  // c = 1809.52 × 10 / 81 = 223.40 veh/h;  v = 200 → X = 200 / 223.40 = 0.8953
+  const s = stage8Settings({ N: { lanes: 2, L: 200, T: 400, R: 0 }, S: { lanes: 1, L: 0, T: 600, R: 0 } },
+    { N: { mode: 'protected', lag: false } });
+  const r = Lanes.analyzeApproach(s, 'N');
+  t.close('s_prot', r.left.s_prot, 1809.52, 0.01);
+  t.close('Capacity', r.groups[0].c, 223.40, 0.01);
+  t.close('v/c', r.groups[0].X, 0.8953, 0.0001);
+  t.close('No permitted part', r.left.c_perm, 0, 1e-12);
+});
+
+test('Protected-permitted left: arrow + gaps + free time + sneakers', (t) => {
+  // N: 2 lanes, L 200, T 400, protected-permitted, leading. S: 2 lanes, T 600.
+  // Plan as before: C = 81; φ5 arrow window 2–12; N through (φ2) 2–46; oncoming S through (φ6) 16–46.
+  // Arrow:   c_prot = 1809.52 × 10 / 81 = 223.40
+  // Permitted green not covered by the arrow: 12 → 46 = 34 s
+  //   12–16: oncoming has red → free turns at 3600 / t_f = 1440 veh/h for g_f = 4 s
+  //   oncoming queue: v_o = 600, s_o = 1900, g_o = 30 → g_s = 600 × (81 − 30) / (1900 − 600) = 23.538 s
+  //   so gaps only from 16 + 23.538 = 39.538 to 46: g_u = 6.462 s
+  //   gaps:      831.73 × 6.462 / 81 = 66.35
+  //   free:      1440 × 4 / 81      = 71.11
+  //   sneakers:  2 × 3600 / 81      = 88.89  (oncoming green ends at 46, same as ours)
+  // c_L = 223.40 + 66.35 + 71.11 + 88.89 = 449.75 veh/h;  X = 200 / 449.75 = 0.4447
+  const s = stage8Settings({ N: { lanes: 2, L: 200, T: 400, R: 0 }, S: { lanes: 2, L: 0, T: 600, R: 0 } },
+    { N: { mode: 'protperm', lag: false } });
+  const r = Lanes.analyzeApproach(s, 'N');
+  const L = r.left;
+  t.close('g_perm', L.g_perm, 34, 1e-9);
+  t.close('g_f (oncoming red)', L.g_f, 4, 1e-9);
+  t.close('g_s', L.g_s, 23.538, 0.001);
+  t.close('g_u', L.g_u, 6.462, 0.001);
+  t.close('Arrow part', L.c_prot, 223.40, 0.01);
+  t.close('Gap part', L.cGap, 66.35, 0.01);
+  t.close('Free part', L.cFree, 71.11, 0.01);
+  t.close('Sneakers', L.cSneak, 88.89, 0.01);
+  t.close('c_L', r.groups[0].c, 449.75, 0.01);
+  t.close('v/c', r.groups[0].X, 0.4447, 0.0001);
+  // Flashing yellow arrow after the green arrow
+  const plan = Signal.buildPlan(s);
+  t.equal('t = 20: flashing yellow arrow', Signal.indications(plan, 'N', 20).arrow, 'flash');
+
+  // Same, but the arrow LAGS: ring 2 runs φ6 (oncoming S) 0–36, then φ5 (N arrow) 36–50.
+  //   oncoming effective green 2–32; N arrow 38–48; N through 2–46
+  //   permitted part: 2 → 38 = 36 s;  oncoming red from 32 to 38 → g_f = 6 s
+  //   gaps from 2 + 23.538 = 25.538 to 32 → g_u = 6.462 s
+  //   no sneakers: when the permitted green ends, the arrow comes on and the waiting cars use it
+  s.leftTurns.N.lag = true;
+  const lag = Lanes.analyzeApproach(s, 'N').left;
+  t.close('Lagging: g_perm', lag.g_perm, 36, 1e-9);
+  t.close('Lagging: g_f', lag.g_f, 6, 1e-9);
+  t.close('Lagging: g_u', lag.g_u, 6.462, 0.001);
+  t.close('Lagging: no sneakers', lag.cSneak, 0, 1e-12);
+});
+
+test('Simulation: protected lefts follow each other by E_LP · h', (t) => {
+  // N left protected, leading: arrow window 2 → 12. Lots of oncoming traffic, which doesn't matter.
+  // Headway = 1.05 × 1.8947 = 1.9895 s → lefts at 2, 3.989, 5.979, 7.968, 9.958, 11.947
+  // The 7th would be at 13.937 > 12 → it waits for the next arrow: 81 + 2 = 83.
+  const s = stage8Settings({ N: { lanes: 2, L: 0, T: 0, R: 0 } }, { N: { mode: 'protected', lag: false } });
+  for (const id of ['N', 'S', 'E', 'W']) { s.demand[id].L = 0; s.demand[id].T = 0; s.demand[id].R = 0; }
+  const sim = Traffic.createSimulation(s);
+  const n = sim.approaches[0], south = sim.approaches[1];
+  const lefts = [];
+  for (let k = 0; k < 7; k++) { const v = { id: 100 + k, arrive: 0.01 * k, depart: null, move: 'L', lane: 0 }; n.lanes[0].vehicles.push(v); lefts.push(v); }
+  for (let k = 0; k < 10; k++) south.lanes[0].vehicles.push({ id: 200 + k, arrive: 0.01 * k, depart: null, move: 'T', lane: 0 });
+  for (let time = 0.5; time <= 90; time += 0.5) Traffic.advance(sim, time);
+  const expected = [2, 3.989, 5.979, 7.968, 9.958, 11.947, 83];
+  expected.forEach((x, k) => t.close(`Left ${k + 1}`, lefts[k].depart, x, 0.001));
+});
+
+test('Simulation: no sneaking while the oncoming green keeps going ("yellow trap")', (t) => {
+  // N left protected and LAGGING: ring 2 runs φ6 (S through) 0–36, then φ5 (N arrow) 36–50.
+  // N through (φ2) keeps its green until 44 (effective green to 46).
+  // S has 1 lane, so its left turns are permitted. Its green ends at 32, but the
+  // oncoming N traffic keeps moving until 46. Sneaking then would turn across
+  // moving traffic, so the left-turner must wait.
+  // 25 N through vehicles queue at 0: they cross every 1.8947 s from 2, the 24th at
+  // 2 + 23 × 1.8947 = 45.58; the 25th waits for the next green at 81 + 2 = 83.
+  // The S left-turner finds no 4.5 s gap during 2–32 and may not sneak, so it turns
+  // at 83, right after the 25th N vehicle, when no more oncoming traffic is coming.
+  const s = stage8Settings({ N: { lanes: 2, L: 0, T: 0, R: 0 }, S: { lanes: 1, L: 0, T: 0, R: 0 } },
+    { N: { mode: 'protected', lag: true } });
+  for (const id of ['E', 'W']) s.demand[id].T = 0;
+  const sim = Traffic.createSimulation(s);
+  const n = sim.approaches[0], south = sim.approaches[1];
+  const oncoming = [];
+  for (let k = 0; k < 25; k++) { const v = { id: 300 + k, arrive: 0.01 * k, depart: null, move: 'T', lane: 1 }; n.lanes[1].vehicles.push(v); oncoming.push(v); }
+  const left = { id: 400, arrive: 0, depart: null, move: 'L', lane: 0 };
+  south.lanes[0].vehicles.push(left);
+  for (let time = 0.5; time <= 90; time += 0.5) Traffic.advance(sim, time);
+  t.close('24th oncoming vehicle', oncoming[23].depart, 45.579, 0.001);
+  t.close('Left waits for the next cycle', left.depart, 83, 0.001);
+  // The formula agrees: no sneakers for S, because the oncoming green ends later (46 > 32)
+  const r = Lanes.analyzeApproach(s, 'S');
+  t.equal('Sneakers allowed?', r.left.sneakOK, false);
+  t.close('Sneaker capacity', r.left.cSneak, 0, 1e-12);
+});
+
+test('Webster with a protected left (critical ring per barrier)', (t) => {
+  // N: 2 lanes, L 200 protected (leading), T 400.  S: 1 lane, T 600.  E 300, W 350 (defaults).
+  // Flow ratios: φ5 (N left) 200 / 1809.52 = 0.11053;  φ2 (N TR) 400 / 1900 = 0.21053
+  //              φ6 (S) 600 / 1900 = 0.31579;  φ4 (E) 0.15789;  φ8 (W) 0.18421
+  // Barrier 1: ring 1 = φ2 → Y 0.21053;  ring 2 = φ5 + φ6 → Y 0.42632 → ring 2 critical
+  //   lost time: φ5 2 + (3 + 1 − 2) = 4 s,  φ6 6 s → 10 s
+  // Barrier 2: ring 2 (φ8, 0.18421) critical, 6 s lost
+  // Y = 0.42632 + 0.18421 = 0.61053;  L = 10 + 6 = 16 s
+  // C_o = (1.5 × 16 + 5) / (1 − 0.61053) = 29 / 0.38947 = 74.46 → 75 s
+  // C − L = 59:  g5 = 0.11053/0.61053 × 59 = 10.68;  g6 = 30.52;  g8 = 17.80
+  // Barrier 1 = 10.68 + 4 + 30.52 + 6 = 51.20 s → ring 1: g2 = 51.20 − 6 = 45.20
+  // G (= g here): G5 11, G6 31, G2 45, G8 18, G4 18
+  // Final: barrier 1 = max(45 + 6, 15 + 37) = 52;  barrier 2 = 24;  C = 76
+  // X_c = 0.61053 × 76 / (76 − 16) = 0.7733
+  const s = stage8Settings({ N: { lanes: 2, L: 200, T: 400, R: 0 }, S: { lanes: 1, L: 0, T: 600, R: 0 } },
+    { N: { mode: 'protected', lag: false } });
+  const r = Webster.suggest(s);
+  t.close('y5', r.phase[5].y, 0.11053, 0.00001);
+  t.close('y6', r.phase[6].y, 0.31579, 0.00001);
+  t.equal('Critical phases', r.criticalPhases.join(','), '5,6,8');
+  t.close('Y', r.Y, 0.61053, 0.00001);
+  t.close('L', r.L, 16, 1e-9);
+  t.close('C_o', r.rawCycle, 74.46, 0.01);
+  t.equal('C', r.cycle, 75);
+  t.close('g5', r.phase[5].g, 10.68, 0.01);
+  t.close('g2 (non-critical ring fills the barrier)', r.phase[2].g, 45.20, 0.01);
+  t.equal('G5', r.phase[5].G, 11);
+  t.equal('G6', r.phase[6].G, 31);
+  t.equal('G2', r.phase[2].G, 45);
+  t.equal('Final cycle', r.finalCycle, 76);
+  t.close('X_c', r.Xc, 0.7733, 0.0001);
 });
