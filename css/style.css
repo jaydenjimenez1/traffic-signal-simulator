@@ -333,3 +333,30 @@ body.actuated #diagram .cursor-track { display: none; }
 .warn-text { color: #b45309; font-weight: 600; }
 #pedTimingTable td, #pedTimingTable th, #iteTable td, #iteTable th, #pedResults td, #pedResults th { white-space: nowrap; }
 #pedGreensBtn, #iteBtn, #iteRestoreBtn { margin-top: 10px; }
+
+/* ===== Stage 10b: traffic level and most cars per hour ===== */
+body.actuated .fixed-only-block { display: none; }
+.level-row { display: flex; align-items: center; gap: 12px; margin: 8px 0 2px; }
+.level-row label { font-weight: 600; font-size: 0.92rem; }
+.level-row input[type="range"] { flex: 1; min-width: 0; accent-color: #257de0; height: 28px; }
+.level-row output { font-weight: 700; min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.tp-charts { display: grid; gap: 6px; margin: 12px 0 4px; position: relative; }
+.tp-chart { position: relative; }
+.tp-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.tp-chart h4 { margin: 0 0 2px; font-size: 0.88rem; color: #191919; }
+.tp-chart .axis-text { font-size: 11px; fill: #666666; font-variant-numeric: tabular-nums; }
+.tp-chart .grid { stroke: #e5e7eb; stroke-width: 1; }
+.tp-chart .line { fill: none; stroke: #257de0; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tp-chart .marker { stroke: #ffffff; stroke-width: 2; }
+.tp-chart .crosshair { stroke: #191919; stroke-width: 1; opacity: 0.5; }
+.tp-tip { position: absolute; pointer-events: none; background: #ffffff; border: 1px solid #d1d5db; border-radius: 8px;
+  padding: 6px 9px; font-size: 0.8rem; color: #191919; box-shadow: 0 4px 12px rgba(0,0,0,0.08); white-space: nowrap; z-index: 2; }
+.tp-tip b { font-variant-numeric: tabular-nums; }
+.tp-numbers { margin-top: 10px; }
+.tp-numbers summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+#tpTable td, #tpTable th, #tpAll td, #tpAll th, #tpMeasure td, #tpMeasure th { white-space: nowrap; }
+#tpMeasureBtn { margin-bottom: 8px; }
+.btn.small { padding: 4px 10px; font-size: 0.82rem; min-height: 0; }
+.tp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.82rem; color: #191919; }
+.tp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tp-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
