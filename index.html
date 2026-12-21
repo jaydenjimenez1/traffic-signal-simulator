@@ -12,7 +12,7 @@
     <div class="wrap header-row">
       <div>
         <h1>Traffic Signal Timing Simulator</h1>
-        <p class="tagline">A fixed-time or actuated ring-and-barrier signal at a four-way intersection, with lanes, protected or permitted left turns and random arrivals</p>
+        <p class="tagline">A fixed-time or actuated ring-and-barrier signal at a four-way intersection, with lanes, protected or permitted left turns, pedestrians and random arrivals</p>
       </div>
       <nav class="site-nav" aria-label="Site">
         <a href="./" aria-current="page">Simulator</a>
@@ -309,6 +309,57 @@
       <div class="table-scroll"><table class="compare" id="controlCompare"></table></div>
     </section>
 
+    <!-- ===== Pedestrians and change intervals (Stage 10) ===== -->
+    <section class="card full">
+      <h2>Pedestrians and change intervals</h2>
+      <p class="hint">People arrive at random at each crosswalk, push the button, and cross on WALK (the white walking figure).
+        Each crosswalk goes with the through phase that runs alongside it. Cars don't yet yield to people in the crosswalk (see About).</p>
+
+      <div class="settings-grid">
+        <label>Walk <span class="sym">Walk</span><span class="unit">s</span>
+          <input type="number" data-pedsetting="walk" value="7" min="4" max="20" step="1"></label>
+        <label>Walking speed <span class="sym">S<sub>p</sub></span><span class="unit">ft/s</span>
+          <input type="number" data-pedsetting="speed" value="3.5" min="2.5" max="5" step="0.1"></label>
+        <label>North crosswalk<span class="unit">ped/h</span>
+          <input type="number" data-pedvolume="N" value="60" min="0" max="600" step="10"></label>
+        <label>East crosswalk<span class="unit">ped/h</span>
+          <input type="number" data-pedvolume="E" value="40" min="0" max="600" step="10"></label>
+        <label>South crosswalk<span class="unit">ped/h</span>
+          <input type="number" data-pedvolume="S" value="60" min="0" max="600" step="10"></label>
+        <label>West crosswalk<span class="unit">ped/h</span>
+          <input type="number" data-pedvolume="W" value="40" min="0" max="600" step="10"></label>
+      </div>
+
+      <h3 class="compare-title">Pedestrian timing check</h3>
+      <p class="hint">Someone who steps off at the very end of WALK must reach the far curb before cross traffic gets green.
+        G<sub>ped</sub> is the shortest green that allows that. <span class="act-only-inline">Actuated: when someone has pushed the button,
+        the controller keeps the green at least G<sub>ped</sub>, even past G<sub>max</sub>.</span></p>
+      <div class="table-scroll"><table class="compare" id="pedTimingTable"></table></div>
+      <button id="pedGreensBtn" class="btn fixed-only" type="button">Raise greens to the pedestrian minimum</button>
+      <p class="status-text" id="pedStatus" aria-live="polite"></p>
+
+      <h3 class="compare-title">Pedestrians: measured vs HCM</h3>
+      <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
+      <div class="table-scroll"><table class="compare" id="pedResults"></table></div>
+
+      <h3 class="compare-title">Yellow and all-red from the ITE formulas</h3>
+      <p class="hint">Based on the speed limit and how far a car has to travel to clear the intersection.
+        Left-turn phases use their approach's values.</p>
+      <div class="settings-grid">
+        <label>N–S speed limit<span class="unit">mph</span>
+          <input type="number" data-ite="speedNS" value="35" min="15" max="60" step="5"></label>
+        <label>E–W speed limit<span class="unit">mph</span>
+          <input type="number" data-ite="speedEW" value="30" min="15" max="60" step="5"></label>
+        <label>Grade <span class="sym">G</span><span class="unit">% (+ uphill)</span>
+          <input type="number" data-ite="grade" value="0" min="-8" max="8" step="0.5"></label>
+      </div>
+      <div class="table-scroll"><table class="compare" id="iteTable"></table></div>
+      <button id="iteBtn" class="btn primary" type="button">Use ITE yellow and all-red</button>
+      <button id="iteRestoreBtn" class="btn" type="button" hidden>Restore my values</button>
+      <p class="status-text" id="iteStatus" aria-live="polite"></p>
+      <p class="error" role="alert" hidden></p>
+    </section>
+
     <!-- ===== Webster's method ===== -->
     <section class="card full">
       <div class="perf-head">
@@ -456,7 +507,9 @@
       <div class="formula-block">
         <h3>Expected green</h3>
         <p class="formula">G = l<sub>1</sub> + g<sub>s</sub> + E[ext], &nbsp; kept between G<sub>min</sub> and G<sub>max</sub></p>
+        <p class="formula">With pedestrians: P = 1 − e<sup>−v<sub>ped</sub> · r / 3600</sup> &nbsp;·&nbsp; G<sub>e</sub> = P · max(G, G<sub>ped</sub>) + (1 − P) · G</p>
         <p class="plugged" id="fActGreen"></p>
+        <p class="note">P is the chance that someone reached the crosswalk during the red and pushed the button; then the green lasts at least G<sub>ped</sub>.</p>
       </div>
 
       <div class="formula-block">
@@ -480,6 +533,64 @@
           <tr><th>g<sub>s</sub></th><td>Time to serve the queue that built up during the red</td><td>s</td></tr>
           <tr><th>E[ext]</th><td>Expected time from the queue clearing until a gap-out</td><td>s</td></tr>
           <tr><th>k, k<sub>min</sub></th><td>Incremental delay factor; k<sub>min</sub> = 0.04, 0.08, 0.11, 0.13, 0.15, 0.19, 0.23 for PT = 2.0, 2.5 … 5.0 s</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card full math">
+      <h2>The math: pedestrians and change intervals</h2>
+
+      <div class="formula-block">
+        <h3>Yellow (ITE)</h3>
+        <p class="formula">Y = t + V / (2a + 2Gg), &nbsp; V = 1.467 × speed (mph)</p>
+        <p class="plugged" id="fYellow"></p>
+        <p class="note">Long enough for a driver too close to stop comfortably to reach the stop line. Rounded up to 0.1 s and kept between 3 and 6 s (MUTCD).</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>All-red (ITE)</h3>
+        <p class="formula">AR = (W + L) / V, &nbsp; W = 14 ft + cross-street width</p>
+        <p class="plugged" id="fAllRed"></p>
+        <p class="note">Time for a car that entered at the very end of yellow to clear the far side of the cross street.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Pedestrian clearance time</h3>
+        <p class="formula">PCT = d / S<sub>p</sub></p>
+        <p class="plugged" id="fPCT"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Flashing DON'T WALK and the pedestrian minimum green</h3>
+        <p class="formula">buffer = max(3, Y + AR) &nbsp;·&nbsp; FDW = max(0, PCT − buffer) &nbsp;·&nbsp; G<sub>ped</sub> = Walk + FDW + max(0, 3 − (Y + AR))</p>
+        <p class="plugged" id="fGped"></p>
+        <p class="note">FDW ends when yellow starts. A person who started at the end of WALK gets FDW + buffer = PCT, just enough to finish.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Pedestrian delay (HCM)</h3>
+        <p class="formula">d<sub>p</sub> = (C − g<sub>walk</sub>)² / (2C), &nbsp; g<sub>walk</sub> = Walk</p>
+        <p class="plugged" id="fPedDelay"></p>
+        <p class="note">Assumes WALK every cycle. LOS: A &lt; 10 s, B &lt; 20, C &lt; 30, D &lt; 40, E &lt; 60, F ≥ 60 s (HCM 2000).
+          With push buttons (actuated), WALK only comes if someone was already waiting when the green started, so real waits are longer.</p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>t</th><td>Perception-reaction time, 1.0 s</td><td>s</td></tr>
+          <tr><th>V</th><td>Approach speed (the speed limit)</td><td>ft/s</td></tr>
+          <tr><th>a</th><td>Comfortable deceleration, 10 ft/s²</td><td>ft/s²</td></tr>
+          <tr><th>G, g</th><td>Grade (decimal, + uphill) and gravity, 32.2 ft/s²</td><td>—, ft/s²</td></tr>
+          <tr><th>W</th><td>Stop line to the far side of the cross street: 4 ft + 10 ft crosswalk + 12 ft per lane</td><td>ft</td></tr>
+          <tr><th>L</th><td>Vehicle length, 20 ft</td><td>ft</td></tr>
+          <tr><th>d</th><td>Crossing distance: width of the street crossed, 12 ft per lane</td><td>ft</td></tr>
+          <tr><th>S<sub>p</sub></th><td>Walking speed used for timing (MUTCD: 3.5 ft/s)</td><td>ft/s</td></tr>
+          <tr><th>Walk</th><td>WALK interval (MUTCD minimum 7 s, 4 s where few people cross)</td><td>s</td></tr>
+          <tr><th>FDW</th><td>Flashing DON'T WALK (pedestrian change interval)</td><td>s</td></tr>
+          <tr><th>buffer</th><td>Steady DON'T WALK before cross traffic moves, at least 3 s; here the yellow + all-red</td><td>s</td></tr>
+          <tr><th>G<sub>ped</sub></th><td>Shortest green that fits WALK + FDW (+ extra buffer if Y + AR &lt; 3 s)</td><td>s</td></tr>
+          <tr><th>d<sub>p</sub></th><td>Average pedestrian delay</td><td>s/ped</td></tr>
         </tbody>
       </table>
     </section>
@@ -766,6 +877,7 @@
   <script src="js/traffic.js"></script>
   <script src="js/performance.js"></script>
   <script src="js/lanes.js"></script>
+  <script src="js/pedestrians.js"></script>
   <script src="js/actuated.js"></script>
   <script src="js/webster.js"></script>
   <script src="js/draw.js"></script>

@@ -32,7 +32,8 @@
         A <b>Suggest timing</b> button applies Webster’s method and compares the result with your timing,
         using the same random traffic for both. The signal can also run <b>actuated</b>: detectors stretch or
         shorten each green to fit the cars that actually show up, and a <b>Compare</b> button runs fixed-time
-        and actuated control on the same random traffic.</p>
+        and actuated control on the same random traffic. Pedestrians cross at all four crosswalks with WALK and
+        flashing DON'T WALK signals, and yellow and all-red can be calculated with the ITE formulas.</p>
       <p>Every number on the screen is calculated in the open: the formulas are shown with your values
         plugged in, and an <a href="tests/">automated test page</a> checks them against hand calculations.</p>
     </section>
@@ -69,6 +70,14 @@
           left-turn phase runs only if a left-turner is waiting when its turn comes (a leading left: at the start of
           the barrier; a lagging left: when the through phase ends); otherwise it is <i>skipped</i>. The last phase
           of each ring rests in green until the other ring is done, then both rings cross the barrier together.</li>
+        <li><b>Pedestrians:</b> people reach each crosswalk at random (Poisson) at the rate you set, wait at the
+          curb, and start across only on WALK. Each crosswalk goes with the through phase that runs alongside it
+          (north crosswalk with φ4, east with φ6, south with φ8, west with φ2). WALK starts with that phase’s green,
+          then flashing DON'T WALK until the yellow, sized so someone who steps off at the end of WALK finishes just as
+          the cross street gets green. Fixed-time: WALK every cycle. Actuated: only when someone is waiting when the green
+          starts (a push button), and then the green lasts at least G<sub>ped</sub>, even past G<sub>max</sub>.</li>
+        <li><b>Change interval:</b> yellow and all-red are your inputs, and the page also works them out with the ITE
+          formulas from the speed limit, grade and street width, with a button to use them.</li>
         <li><b>Arrivals:</b> random, following a Poisson process at the volume you set for each movement.
           The time between arrivals is exponentially distributed. Random numbers are seeded, so a reset
           replays exactly the same traffic.</li>
@@ -153,7 +162,15 @@
           oncoming queue, not cycle-by-cycle values. For a protected + permitted left, the permitted part is
           split by time into “oncoming queue clearing” (no turns), “gaps” (s<sub>p</sub>), and “oncoming red”
           (one turn every t<sub>f</sub>), instead of the HCM’s full multi-period procedure.</li>
-        <li><b>No pedestrians.</b> Right-turners never wait for people in the crosswalk.</li>
+        <li><b>Cars don't yield to pedestrians.</b> Right-turners and left-turners drive across the crosswalk even when
+          someone is in it, so pedestrians don't slow turning traffic (the HCM’s pedestrian–bicycle factor for turns
+          isn’t used). On screen, cars and people can overlap.</li>
+        <li><b>Everyone walks at the timing speed.</b> People cross at S<sub>p</sub> (3.5 ft/s by default) and start only during
+          WALK, never during flashing DON'T WALK. Nobody starts late, runs, or crosses against the signal.</li>
+        <li><b>No pedestrian calls during the green.</b> In actuated mode, a person who arrives after the green has started waits
+          for the next cycle (no “late WALK”), and a phase resting in green doesn't restart WALK.</li>
+        <li><b>Simple ITE geometry.</b> W = 4 ft stop-line setback + 10 ft crosswalk + 12 ft per lane of the cross street;
+          lanes are always 12 ft. Left-turn phases use the same yellow and all-red as their approach.</li>
         <li><b>One base saturation flow for every lane.</b> The base rate isn’t adjusted for lane width,
           heavy vehicles, grade, parking, bus blockage, or area type, as the HCM does.</li>
         <li><b>Point (vertical) queue.</b> Vehicles are stacked at the stop line with no physical length.
@@ -167,9 +184,12 @@
           vehicle wouldn’t lose that time.</li>
         <li><b>Isolated intersection with random arrivals.</b> There are no upstream signals creating
           platoons (PF = 1), and queues never spill back from or into neighboring intersections.</li>
-        <li><b>No pedestrian timing.</b> Green times aren’t checked against pedestrian walk and clearance times.</li>
-        <li><b>Yellow and all-red are your inputs.</b> They aren’t calculated from approach speed and
-          intersection width (the ITE kinematic method).</li>
+        <li><b>Yellow and all-red stay your inputs.</b> The ITE values are a suggestion you can apply with a button; the
+          simulation always uses the numbers in the timing table. Drivers don't respond to yellow: the model just uses
+          e seconds of it.</li>
+        <li><b>The expected actuated greens treat each phase on its own.</b> In a barrier, a pedestrian call on either
+          ring holds both rings (the other one rests in green), which the formula doesn't count. With the default
+          settings and pedestrians, the measured average cycle is 54.0 s against 51.3 s expected.</li>
         <li><b>Constant demand.</b> The arrival rate doesn’t change during the run (no peak hour factor or
           time-of-day variation).</li>
       </ul>
@@ -280,6 +300,19 @@
         </tbody>
       </table>
 
+      <h3>Pedestrians and change intervals</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>Y = t + V / (2a + 2Gg)</th><td>ITE yellow: t = 1.0 s, a = 10 ft/s², g = 32.2 ft/s², V = 1.467 × mph; rounded up to 0.1 s, 3–6 s</td></tr>
+          <tr><th>AR = (W + L) / V</th><td>ITE all-red: W = 14 ft + cross-street width, L = 20 ft</td></tr>
+          <tr><th>PCT = d / S<sub>p</sub></th><td>Pedestrian clearance time; d = 12 ft per lane, S<sub>p</sub> = 3.5 ft/s</td></tr>
+          <tr><th>FDW = max(0, PCT − max(3, Y + AR))</th><td>Flashing DON'T WALK, ending at the start of yellow (MUTCD: FDW + buffer ≥ PCT, buffer ≥ 3 s)</td></tr>
+          <tr><th>G<sub>ped</sub> = Walk + FDW + max(0, 3 − (Y + AR))</th><td>Shortest green for the pedestrian timing; Walk = 7 s</td></tr>
+          <tr><th>P = 1 − e<sup>−v<sub>ped</sub> r / 3600</sup>; G<sub>e</sub> = P max(G, G<sub>ped</sub>) + (1 − P) G</th><td>Actuated: chance of a pedestrian call, and the expected green</td></tr>
+          <tr><th>d<sub>p</sub> = (C − g<sub>walk</sub>)² / (2C)</th><td>HCM pedestrian delay with g<sub>walk</sub> = Walk; LOS A &lt; 10, B &lt; 20, C &lt; 30, D &lt; 40, E &lt; 60, F ≥ 60 s</td></tr>
+        </tbody>
+      </table>
+
       <h3>Webster’s method</h3>
       <table class="vars">
         <tbody>
@@ -291,7 +324,7 @@
           <tr><th>C<sub>o</sub> = (1.5 L + 5) / (1 − Y)</th><td>Optimum cycle length, rounded up to 5 s</td></tr>
           <tr><th>g<sub>i</sub> = (y<sub>i</sub> / Y)(C − L)</th><td>Effective green of a critical phase</td></tr>
           <tr><th>g<sub>j</sub> = (y<sub>j</sub> / Y<sub>ring</sub>)(barrier − L<sub>ring</sub>)</th><td>Effective green of a phase in the other ring</td></tr>
-          <tr><th>G<sub>i</sub> = g<sub>i</sub> + l<sub>1</sub> − e</th><td>Displayed green</td></tr>
+          <tr><th>G<sub>i</sub> = g<sub>i</sub> + l<sub>1</sub> − e</th><td>Displayed green, raised to G<sub>ped</sub> where pedestrians need more</td></tr>
           <tr><th>X<sub>c</sub> = Y · C / (C − L)</th><td>Critical v/c ratio of the intersection</td></tr>
         </tbody>
       </table>
@@ -320,7 +353,7 @@
     <section class="card">
       <h2>How it was checked</h2>
       <ul>
-        <li><a href="tests/">39 automated tests (254 checks)</a> compare the code with hand calculations
+        <li><a href="tests/">45 automated tests (298 checks)</a> compare the code with hand calculations
           for cycle timing, the discharge of a 20-vehicle queue, capacity, v/c, uniform and incremental delay
           (light, near-capacity, and over-capacity cases), every LOS boundary, Webster’s method, the lane layout,
           turning and lane-utilization factors, permitted left-turn gap acceptance and capacity, shared lanes,
@@ -328,7 +361,13 @@
           plan with a leading arrow, protected and protected + permitted left-turn capacity (leading and lagging),
           the headway of cars on a green arrow, the “yellow trap” rule, Webster’s method with a protected left,
           and actuated control: the gap-out and extension formulas, the actuated k, the expected greens settling to a
-          consistent cycle, and simulated greens that gap out, max out, and skip an empty left-turn phase.</li>
+          consistent cycle, and simulated greens that gap out, max out, and skip an empty left-turn phase;
+          and Stage 10: the ITE yellow and all-red (including a grade), pedestrian clearance, flashing DON'T WALK and
+          minimum green, the expected green with pedestrian calls, pedestrian delay and LOS, and simulated pedestrians
+          on fixed-time WALK and on an actuated push-button call that holds the green.</li>
+        <li>Stage 10 check, default settings with 40–60 ped/h per crosswalk over 4 simulated hours. Fixed-time (C = 79 s): measured
+          pedestrian delay 31.9–35.8 s against 32.8 s from the HCM formula. Actuated: 24.2–27.1 s measured against 19.1 s from the
+          formula, which assumes WALK every cycle; with push buttons, WALK only comes if someone is already waiting when the green starts.</li>
         <li>Stage 9 check, default settings over 4 simulated hours (same random traffic): fixed-time (C = 79 s)
           measured 20.4 s average delay; actuated (G<sub>max</sub> = the fixed greens, PT = 3 s) measured 12.8 s, with an
           average cycle of 44.8 s against 47.6 s expected. The average actuated greens were within 3 s of the formula
@@ -362,12 +401,14 @@
           Assemblies with NTCIP Requirements.</i> (Eight-phase dual-ring, ring-and-barrier controller.)</li>
         <li>Brehmer, C. L., et al. <i>Evaluation of Traffic Signal Displays for Protected/Permissive Left-Turn
           Control.</i> NCHRP Report 493. Transportation Research Board, 2003. (Flashing yellow arrow; the yellow trap.)</li>
+        <li>Institute of Transportation Engineers. <i>Guidelines for Determining Traffic Signal Change and Clearance Intervals.</i>
+          ITE Recommended Practice, 2020. (Yellow and all-red formulas.)</li>
         <li>Bonneson, J., S. Sunkari, and M. Pratt. <i>Traffic Signal Operations Handbook.</i> Texas Transportation
           Institute, 2009. (Minimum green, passage time, gap-out and max-out.)</li>
         <li>Webster, F. V. <i>Traffic Signal Settings.</i> Road Research Technical Paper No. 39.
           Her Majesty’s Stationery Office, London, 1958.</li>
-        <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023.
-          (Yellow change interval of 3 to 6 seconds.)</li>
+        <li>Federal Highway Administration. <i>Manual on Uniform Traffic Control Devices</i>, 11th ed., 2023. (Pedestrian signal
+          intervals: WALK, 3.5 ft/s clearance, 3 s buffer; yellow change interval of 3 to 6 seconds.)</li>
         <li>Urbanik, T., et al. <i>Signal Timing Manual</i>, 2nd ed. NCHRP Report 812.
           Transportation Research Board, Washington, DC, 2015.</li>
         <li>Mannering, F. L., and S. S. Washburn. <i>Principles of Highway Engineering and Traffic Analysis.</i> Wiley.</li>

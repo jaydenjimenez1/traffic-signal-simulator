@@ -15,6 +15,9 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - Top-down animated intersection with an 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
 - Fixed-time or actuated control: minimum and maximum greens, passage time, gap-out, max-out,
   skipped left-turn phases, a "what actually happened" strip, and a fixed-time vs actuated comparison
+- Pedestrians at four crosswalks: WALK / flashing DON'T WALK signals, pedestrian minimum green,
+  push-button calls in actuated mode, and measured vs HCM pedestrian delay and LOS
+- Yellow and all-red from the ITE formulas (speed limit, grade, street width), with a button to apply them
 - Permitted, protected, or protected + permitted (flashing yellow arrow) left turns, leading or lagging
 - 1–4 lanes per approach, left/through/right volumes, lane groups, and cars that turn along curved paths
 - Permitted left turns that wait for a gap in oncoming traffic, with sneakers at the end of green
@@ -52,20 +55,22 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/traffic.js` | Traffic model: arrivals, lane choice, queues, discharge, gap acceptance, delay, cycle failures |
 | `js/performance.js` | HCM formulas: capacity, v/c, uniform and incremental delay, LOS |
 | `js/lanes.js` | Lane layout, lane groups, turning and lane-utilization factors, left-turn capacity (protected, permitted, both) |
+| `js/pedestrians.js` | ITE yellow and all-red, pedestrian timing (WALK, FDW, minimum green), pedestrian delay, and pedestrians in the simulation |
 | `js/actuated.js` | Actuated control: expected-green formulas and the controller (gap-out, max-out, skips) |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `lanes`, `actuated`, `webster`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions
 
 A fixed lane layout (L | T … | TR), a standard ring-and-barrier layout (fixed-time, or a simple actuated
 controller with stop-line detectors),
-a point queue, constant headways, an isolated intersection with random arrivals, and no pedestrians. See the
+a point queue, constant headways, an isolated intersection with random arrivals, and pedestrians that
+cars don't yet yield to. See the
 [About page](about.html) for the full list and the limitations.
 
 ## References
