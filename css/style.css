@@ -462,3 +462,8 @@ body:not(.math-hidden) .plain-only { display: none !important; }
 details.advanced { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 details.advanced > summary { cursor: pointer; font-weight: 600; color: #374151; }
 details.advanced[open] > summary { margin-bottom: 10px; }
+
+/* ===== Stage 14: plainer simulator page ===== */
+/* The "gap" setting only matters for the sensor light, so hide it otherwise. */
+.control-row label.act-only-inline { display: none; }
+body.actuated .control-row label.act-only-inline { display: flex; }
