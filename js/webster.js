@@ -169,6 +169,17 @@ const Webster = (function () {
       phase[p].G = G;
       finalTiming[p].green = G;
     }
+    // Stage 10: a green must also fit the pedestrian timing (WALK + flashing DON'T WALK).
+    if (settings.peds && typeof Peds !== 'undefined') {
+      for (const c of Object.values(Peds.pedTiming(settings, finalTiming))) {
+        const need = Math.ceil(c.Gped - 1e-9);
+        if (finalTiming[c.phase].green < need) {
+          finalTiming[c.phase].green = need;
+          phase[c.phase].G = need;
+          notes.push(`φ${c.phase} green raised to ${need} s so people can finish crossing (G<sub>ped</sub> = ${c.Gped.toFixed(1)} s).`);
+        }
+      }
+    }
     const finalCycle = Signal.buildPlan({ ...settings, timing: finalTiming }).C;
 
     // Step 8: critical v/c ratio for the whole intersection, X_c = Y · C / (C − L)

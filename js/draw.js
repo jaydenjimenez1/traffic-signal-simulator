@@ -420,38 +420,57 @@ const Draw = (function () {
    * aims for whichever is closer:
    *   - where it would be if nothing were in its way (it reaches the stop
    *     line exactly at its model arrival time), or
-   *   - its slot in the line of waiting cars in its own lane.
+   *   - one car length behind the car ahead in its own lane.
+   * It never passes the stop line before the model lets it cross. When the
+   * model says the front car will cross within a few seconds, that car rolls
+   * up to arrive at the line right on time instead of stopping there, and the
+   * cars behind follow it, so a queue starts moving together on green.
    * After crossing, it speeds up and drives along its path.
    */
   function updateVehicles(sim, dt) {
     if (dt <= 0) return; // paused
     const stillExists = new Set();
+    // How far ahead to plan the front car's roll-up to the stop line (s).
+    const ROLL_AHEAD = 3;
 
     for (const ap of sim.approaches) {
       for (const lane of ap.lanes) {
-        let carsAhead = 0; // cars ahead in this lane that haven't crossed yet
+        let aheadPos = Infinity; // drawn position of the car ahead in this lane
+        let isFront = true;      // the first car that hasn't crossed yet
         for (const v of lane.vehicles) {
           stillExists.add(v.id);
           let vis = visuals.get(v.id);
 
           if (v.depart === null) {
+            // Never past the stop line (0) before the model lets it cross,
+            // never into the car ahead, never ahead of its own arrival.
             const freePos = -(v.arrive - sim.time) * SPEED;
-            const slotPos = -carsAhead * CAR_SPACING;
-            const target = Math.min(freePos, slotPos);
-            carsAhead++;
+            const target = Math.min(freePos, aheadPos - CAR_SPACING, 0);
             if (!vis) {
-              visuals.set(v.id, { pos: target, speed: SPEED });
-              continue;
+              vis = { pos: Math.min(target, -(v.arrive - sim.time) * SPEED), speed: SPEED };
+              visuals.set(v.id, vis);
             }
-            // Move toward the target, no faster than cruising speed, never backward.
-            const newPos = Math.max(vis.pos, Math.min(target, vis.pos + SPEED * dt));
+            // Speed up gradually (a stopped car doesn't jump to full speed).
+            let speed = Math.min(SPEED, vis.speed + ACCEL * dt);
+            // The front car: if the model says it crosses soon, roll up so it
+            // reaches the stop line right then, instead of stopping there and
+            // waiting. The cars behind follow it, so the whole queue moves together.
+            if (isFront && vis.pos < 0) {
+              const cross = Traffic.nextCrossing(sim, ap, lane);
+              if (cross !== null && cross - sim.time <= ROLL_AHEAD) {
+                speed = Math.min(speed, -vis.pos / Math.max(cross - sim.time, dt));
+              }
+            }
+            const newPos = Math.max(vis.pos, Math.min(target, vis.pos + speed * dt));
             vis.speed = (newPos - vis.pos) / dt;
             vis.pos = newPos;
+            isFront = false;
           } else {
             if (!vis) { vis = { pos: 0, speed: SPEED }; visuals.set(v.id, vis); }
             vis.speed = Math.min(SPEED, vis.speed + ACCEL * dt);
             vis.pos += vis.speed * dt;
           }
+          aheadPos = vis.pos;
         }
       }
     }
@@ -505,6 +524,74 @@ const Draw = (function () {
           const turning = v.move !== 'T' && blinkOn ? v.move : null;
           drawCar(ctx, CAR_COLORS[v.id % CAR_COLORS.length], turning);
           ctx.restore();
+        }
+      }
+    }
+  }
+
+  // ---------- Pedestrians (Stage 10) ----------
+  // A pedestrian signal: a walking figure (WALK, white) or a raised hand
+  // (DON'T WALK, orange; flashing during the clearance).
+  function drawPedHead(ctx, x, y, state, blinkOn) {
+    ctx.fillStyle = COLORS.headBody;
+    roundedRect(ctx, x - 7, y - 7, 14, 14, 3);
+    ctx.fill();
+    if (state === 'walk') {
+      ctx.strokeStyle = '#f8fafc';
+      ctx.fillStyle = '#f8fafc';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y - 3.6, 1.6, 0, 2 * Math.PI); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x, y - 1.8); ctx.lineTo(x, y + 1.6);           // body
+      ctx.moveTo(x, y + 1.6); ctx.lineTo(x - 2.4, y + 5);       // legs
+      ctx.moveTo(x, y + 1.6); ctx.lineTo(x + 2.4, y + 5);
+      ctx.moveTo(x - 2.6, y + 0.2); ctx.lineTo(x + 2.6, y - 1); // arms
+      ctx.stroke();
+    } else if (state === 'dw' || (state === 'fdw' && blinkOn)) {
+      ctx.fillStyle = '#fb923c';
+      roundedRect(ctx, x - 3.2, y - 3.5, 6.4, 7.5, 2); // palm
+      ctx.fill();
+    }
+  }
+
+  // Draw the people at each crosswalk: waiting at the curb, or walking across.
+  function drawPedestrians(ctx, sim, geo, view, blinkOn) {
+    if (!sim.peds) return;
+    for (const c of Peds.CROSSWALKS) {
+      const cw = sim.peds.crosswalks[c.id];
+      const leg = geo.legs[c.id];
+      const angle = ANGLE[c.id];
+      const yMid = leg.crosswalkTop + CROSSWALK_W / 2;
+      const xStart = { 1: leg.boxLeft - SIDEWALK / 2, '-1': leg.boxRight + SIDEWALK / 2 };
+      const waitingAt = { 1: 0, '-1': 0 };
+      for (const p of cw.people) {
+        if (p.arrive > sim.time) continue;
+        let x, y;
+        if (p.start === null || p.start > sim.time) {
+          // Waiting on the corner, in a little cluster beside the crosswalk
+          const k = waitingAt[p.dir]++;
+          x = xStart[p.dir] - p.dir * (4 + (k % 3) * 8);
+          y = yMid - 7 + Math.floor(k / 3) * 8;
+        } else {
+          const f = (sim.time - p.start) / cw.crossTime;
+          if (f >= 1) continue;
+          x = xStart[p.dir] + f * (xStart[-p.dir] - xStart[p.dir]);
+          y = yMid + (p.dir === 1 ? -5 : 5); // keep right
+        }
+        const pt = rotatePoint(x, y, angle);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.beginPath(); ctx.arc(pt.x + 1, pt.y + 1, 4.8, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = ['#7c3aed', '#0f766e', '#b45309', '#be123c'][p.id % 4];
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.8, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.2, 0, 2 * Math.PI); ctx.fill();
+      }
+      // One pedestrian signal at each end of the crosswalk, on the grass corner
+      const state = view.peds && view.peds[c.id];
+      if (state) {
+        for (const x of [leg.boxLeft - SIDEWALK - 9, leg.boxRight + SIDEWALK + 9]) {
+          const pt = rotatePoint(x, leg.crosswalkTop - 9, angle);
+          drawPedHead(ctx, pt.x, pt.y, state, blinkOn);
         }
       }
     }
@@ -575,6 +662,7 @@ const Draw = (function () {
     }
 
     drawVehicles(ctx, sim, geo); // after the markings, so cars sit on top of them
+    drawPedestrians(ctx, sim, geo, view, blinkOn);
 
     for (const ap of sim.approaches) {
       const approach = ap.approach;

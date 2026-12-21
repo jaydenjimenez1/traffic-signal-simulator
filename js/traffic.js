@@ -211,6 +211,8 @@ const Traffic = (function () {
       ap.opposite = sim.approaches.find((o) => o.approach.id === Lanes.OPPOSITE[ap.approach.id]);
       for (const g of ap.groups) g.window = spanAfter(groupSpan(sim, ap, g), sim.plan.C, 0);
     }
+    // Stage 10: pedestrians at the four crosswalks (if settings.peds is set).
+    sim.peds = typeof Peds !== 'undefined' ? Peds.createPedSim(sim) : null;
     // Stage 9: an actuated controller decides the greens as the traffic comes.
     if (isActuated(settings)) sim.ctrl = Actuated.createController(sim);
     return sim;
@@ -266,6 +268,7 @@ const Traffic = (function () {
       }
     }
     if (sim.ctrl) sim.ctrl.resetStats();
+    if (sim.peds) Peds.resetStats(sim);
   }
 
   // Windows a lane group is served in: left-turn windows for the left lane,
@@ -384,6 +387,18 @@ const Traffic = (function () {
   }
 
   /*
+   * For the animation only: when the front vehicle of a lane is expected to
+   * cross the stop line, or null if that isn't known yet (red, or a left-turner
+   * still waiting for a gap). It only reads the model, it changes nothing.
+   */
+  function nextCrossing(sim, ap, lane) {
+    const v = headOf(lane);
+    if (!v) return null;
+    const c = candidateFor(sim, ap, lane, v);
+    return c.provisional || !Number.isFinite(c.time) ? null : c.time;
+  }
+
+  /*
    * checkGreenWindow: runs once per phase, after the phase ends.
    *
    * CYCLE FAILURE: some vehicle that was already waiting when the
@@ -416,6 +431,9 @@ const Traffic = (function () {
   function advance(sim, newTime) {
     const s = sim.settings;
     const horizon = newTime + lookaheadFor(s);
+    // Pedestrians who reach the curb by newTime (an actuated controller may
+    // need to know about them when it starts a green).
+    if (sim.peds) Peds.generate(sim, newTime);
 
     // 1) Create vehicles that will reach the stop line before the horizon,
     //    in time order across the three movements, each in its chosen lane.
@@ -495,6 +513,8 @@ const Traffic = (function () {
           v.depart === null || v.depart >= open || newTime - v.depart < 30);
       }
     }
+    // 5) Pedestrians step off the curb on WALK.
+    if (sim.peds) Peds.advance(sim, newTime);
     sim.time = newTime;
   }
 
@@ -516,6 +536,13 @@ const Traffic = (function () {
    * status box, whichever kind of control is running.
    */
   function signalView(sim, t) {
+    const view = signalViewVehicles(sim, t);
+    view.peds = {};
+    if (sim.peds) for (const c of Peds.CROSSWALKS) view.peds[c.id] = Peds.signalAt(sim, c.id, t);
+    return view;
+  }
+
+  function signalViewVehicles(sim, t) {
     if (sim.ctrl) return sim.ctrl.view(t);
     const plan = sim.plan;
     const st = Signal.stateAt(plan, t);
@@ -531,7 +558,7 @@ const Traffic = (function () {
     makeRandom, arrivalRatePerSecond, randomGap, saturationHeadway, yellowUsed,
     effectiveGreen, nextDischargeTime, windowsAfter, serviceSpan, spanAfter, headwayFor, lookaheadFor,
     createSimulation, volumeChanged, resetStats, advance, laneQueue, groupQueue, queueLength,
-    isActuated, windowsFor, firstOpen, signalView,
+    isActuated, windowsFor, firstOpen, signalView, nextCrossing,
   };
 })();
 

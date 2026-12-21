@@ -32,6 +32,10 @@
       E: { lanes: 2, L: 60, T: 250, R: 50 },
       W: { lanes: 1, L: 40, T: 280, R: 50 },
     },
+    // Pedestrians (Stage 10): WALK time, walking speed for timing, ped/h per crosswalk
+    peds: { walk: 7, speed: 3.5, volume: { N: 60, E: 40, S: 60, W: 40 } },
+    // Speed limits (mph) and grade (%) for the ITE yellow and all-red (Stage 10)
+    ite: { speedNS: 35, speedEW: 30, grade: 0 },
     satFlow: 1900,      // base saturation flow s0, veh/h/lane
     startupLost: 2,     // l1, s
     yellowUsed: 2,      // e, s
@@ -99,6 +103,13 @@
       Traffic.volumeChanged(state.sim, input.dataset.approach, input.dataset.move);
     } else if (input.dataset.setting !== undefined) {
       settings[input.dataset.setting] = value;
+    } else if (input.dataset.pedsetting !== undefined) {
+      settings.peds[input.dataset.pedsetting] = value;
+    } else if (input.dataset.pedvolume !== undefined) {
+      settings.peds.volume[input.dataset.pedvolume] = value;
+      Peds.volumeChanged(state.sim, input.dataset.pedvolume);
+    } else if (input.dataset.ite !== undefined) {
+      settings.ite[input.dataset.ite] = value;
     }
     settingsChanged();
     markSuggestionStale();
@@ -113,6 +124,7 @@
     renderDiagram();
     renderFormulas();
     renderPerformance();
+    renderPedTables();
   }
 
   function inputName(input) {
@@ -121,6 +133,9 @@
       return `${names[input.dataset.field]} time`;
     }
     if (input.dataset.approach) return `${input.dataset.approach} ${Lanes.MOVE_NAMES[input.dataset.move].toLowerCase()} volume`;
+    if (input.dataset.pedvolume) return `${input.dataset.pedvolume} crosswalk volume`;
+    if (input.dataset.pedsetting) return { walk: 'Walk time', speed: 'Walking speed' }[input.dataset.pedsetting];
+    if (input.dataset.ite) return { speedNS: 'N–S speed limit', speedEW: 'E–W speed limit', grade: 'Grade' }[input.dataset.ite];
     const names = { satFlow: 'Base saturation flow', startupLost: 'Start-up lost time', yellowUsed: 'Yellow used', passageTime: 'Passage time' };
     return names[input.dataset.setting];
   }
@@ -275,6 +290,125 @@
     diagram.innerHTML = html;
   }
 
+  // ---------- Pedestrians and change intervals (Stage 10) ----------
+  const CW_NAME = { N: 'North', E: 'East', S: 'South', W: 'West' };
+
+  // Put the timing object's numbers back into the timing table's inputs.
+  function syncTimingInputs() {
+    for (const input of document.querySelectorAll('input[data-phase]')) {
+      input.value = settings.timing[input.dataset.phase][input.dataset.field];
+      input.classList.remove('invalid');
+    }
+  }
+
+  function renderPedTables() {
+    const plan = analysis.plan;
+    const ped = Peds.pedTiming(settings, actEstimate ? actEstimate.timing : settings.timing, plan);
+    const act = Traffic.isActuated(settings);
+    let html = `<thead><tr><th>Crosswalk</th><th>With</th><th>d</th><th>PCT</th><th>FDW</th><th>G<sub>ped</sub></th>
+      <th>${act ? 'G<sub>max</sub>' : 'Green'}</th><th>Check</th></tr></thead><tbody>`;
+    for (const c of Object.values(ped)) {
+      const G = act ? settings.timing[c.phase].green : c.G;
+      const ok = act || G >= c.Gped - 1e-9;
+      const check = act ? (G >= c.Gped - 1e-9 ? '<span class="better">OK</span>' : '<span class="warn-text">held past G<sub>max</sub> when called</span>')
+        : (ok ? '<span class="better">OK</span>' : `<span class="worse">too short by ${(c.Gped - G).toFixed(1)} s</span>`);
+      html += `<tr><td>${CW_NAME[c.id]}</td><td>φ${c.phase} ${Signal.phaseLabel(c.phase)}</td><td>${c.d} ft</td>
+        <td>${c.PCT.toFixed(1)} s</td><td>${c.FDW.toFixed(1)} s</td><td>${c.Gped.toFixed(1)} s</td><td>${fmt(G)} s</td><td>${check}</td></tr>`;
+    }
+    el('pedTimingTable').innerHTML = html + '</tbody>';
+    el('pedGreensBtn').disabled = act || Object.values(ped).every((c) => c.G >= c.Gped - 1e-9);
+
+    const ite = Peds.iteChange(settings);
+    let h2 = `<thead><tr><th>Phase</th><th>Speed</th><th>Y · ITE</th><th>AR · ITE</th><th>Y · yours</th><th>AR · yours</th></tr></thead><tbody>`;
+    for (const p of plan.order) {
+      const r = ite[p], t = settings.timing[p];
+      const mark = (mine, ite) => (mine < ite - 1e-9 ? `<span class="worse">${fmt(mine)} s</span>` : `${fmt(mine)} s`);
+      h2 += `<tr><td>φ${p} ${Signal.phaseLabel(p)}</td><td>${r.speed} mph</td><td>${r.Y.toFixed(1)} s</td><td>${r.AR.toFixed(1)} s</td>
+        <td>${mark(t.yellow, r.Y)}</td><td>${mark(t.allRed, r.AR)}</td></tr>`;
+    }
+    el('iteTable').innerHTML = h2 + '</tbody>';
+    renderPedFormulas(ped, ite);
+  }
+
+  function renderPedFormulas(ped, ite) {
+    const plan = analysis.plan;
+    const ns = ite[2], ew = ite[4];
+    const g = settings.ite.grade / 100;
+    const yLine = (r) => `${r.street} (${r.speed} mph): V = 1.467 × ${r.speed} = ${r.V.toFixed(2)} ft/s; Y = 1 + ${r.V.toFixed(2)} / (20 + 2 × ${g.toFixed(3)} × 32.2) = ${r.Yraw.toFixed(3)} → <b>${r.Y.toFixed(1)} s</b>`;
+    el('fYellow').innerHTML = yLine(ns) + '<br>' + yLine(ew);
+    const arLine = (r) => `${r.street}: W = 14 + ${r.cross} = ${r.W} ft; AR = (${r.W} + 20) / ${r.V.toFixed(2)} = ${r.ARraw.toFixed(3)} → <b>${r.AR.toFixed(1)} s</b>`;
+    el('fAllRed').innerHTML = arLine(ns) + '<br>' + arLine(ew);
+    const P = settings.peds;
+    el('fPCT').innerHTML = Object.values(ped).map((c) => `${CW_NAME[c.id]}: PCT = ${c.d} / ${fmt(P.speed)} = <b>${c.PCT.toFixed(2)} s</b>`).join('<br>');
+    el('fGped').innerHTML = Object.values(ped).map((c) =>
+      `${CW_NAME[c.id]} (φ${c.phase}, Y + AR = ${fmt(c.change)}): buffer = ${fmt(c.buffer)}; FDW = ${c.PCT.toFixed(2)} − ${fmt(c.buffer)} = ${c.FDW.toFixed(2)}; ` +
+      `G<sub>ped</sub> = ${fmt(P.walk)} + ${c.FDW.toFixed(2)}${c.change < 3 ? ` + ${(3 - c.change).toFixed(1)}` : ''} = <b>${c.Gped.toFixed(2)} s</b>`).join('<br>');
+    const C = plan.C;
+    const dp = Peds.pedDelay(C, P.walk);
+    el('fPedDelay').innerHTML = `C = ${fmt(C)} s${actEstimate ? ' (expected actuated cycle)' : ''}: d<sub>p</sub> = (${fmt(C)} − ${fmt(P.walk)})² / (2 × ${fmt(C)}) = <b>${dp.toFixed(1)} s</b> (LOS ${Peds.pedLOS(dp)})`;
+  }
+
+  function renderPedResults() {
+    const sim = state.sim;
+    if (!sim.peds) return;
+    const dp = Peds.pedDelay(analysis.plan.C, settings.peds.walk);
+    let html = `<thead><tr><th>Crosswalk</th><th>Volume</th><th>Crossed</th><th>Delay · sim</th><th>Delay · HCM</th><th>LOS (sim)</th>
+      <th>Waiting now</th><th>Most waiting</th></tr></thead><tbody>`;
+    for (const c of Peds.CROSSWALKS) {
+      const cw = sim.peds.crosswalks[c.id];
+      const st = cw.stats;
+      const d = st.served ? st.totalDelay / st.served : NaN;
+      const waiting = cw.people.filter((p) => p.start === null && p.arrive <= sim.time).length;
+      html += `<tr><td>${CW_NAME[c.id]}</td><td>${fmt(settings.peds.volume[c.id])} ped/h</td><td>${st.served}</td>
+        <td>${Number.isFinite(d) ? d.toFixed(1) + ' s' : '–'}</td><td>${settings.peds.volume[c.id] > 0 ? dp.toFixed(1) + ' s' : '–'}</td>
+        <td>${losBadge(Peds.pedLOS(d))}</td><td>${waiting}</td><td>${st.maxWaiting}</td></tr>`;
+    }
+    el('pedResults').innerHTML = html + '</tbody>';
+  }
+
+  el('pedGreensBtn').addEventListener('click', () => {
+    const ped = Peds.pedTiming(settings, settings.timing, analysis.plan);
+    const changed = [];
+    for (const c of Object.values(ped)) {
+      if (c.G < c.Gped - 1e-9) {
+        // Raise the green (without the barrier extension) enough that the displayed green fits G_ped.
+        const extra = Math.ceil(c.Gped - c.G - 1e-9);
+        settings.timing[c.phase].green += extra;
+        changed.push(`φ${c.phase} → ${fmt(settings.timing[c.phase].green)} s`);
+      }
+    }
+    syncTimingInputs();
+    settingsChanged();
+    markSuggestionStale();
+    el('pedStatus').textContent = changed.length ? `Raised: ${changed.join(', ')}.` : 'Every green already fits the pedestrian timing.';
+  });
+
+  let previousChange = null; // yellow / all-red before "Use ITE", for "Restore"
+  el('iteBtn').addEventListener('click', () => {
+    const ite = Peds.iteChange(settings);
+    previousChange = {};
+    for (let p = 1; p <= 8; p++) {
+      previousChange[p] = { yellow: settings.timing[p].yellow, allRed: settings.timing[p].allRed };
+      settings.timing[p].yellow = ite[p].Y;
+      settings.timing[p].allRed = ite[p].AR;
+    }
+    syncTimingInputs();
+    settingsChanged();
+    markSuggestionStale();
+    el('iteRestoreBtn').hidden = false;
+    el('iteStatus').textContent = 'Applied to the timing table. Pedestrian timing and the cycle were recalculated.';
+  });
+  el('iteRestoreBtn').addEventListener('click', () => {
+    if (!previousChange) return;
+    for (const p of Object.keys(previousChange)) Object.assign(settings.timing[p], previousChange[p]);
+    previousChange = null;
+    syncTimingInputs();
+    settingsChanged();
+    markSuggestionStale();
+    el('iteRestoreBtn').hidden = true;
+    el('iteStatus').textContent = 'Your yellow and all-red restored.';
+  });
+
   // ---------- Actuated control (Stage 9) ----------
   // What the controller actually did: the last few minutes of greens, ring by ring.
   function renderHistory() {
@@ -306,14 +440,14 @@
     const ctrl = state.sim.ctrl;
     if (!ctrl || !actEstimate) return;
     let html = `<thead><tr><th>Phase</th><th>Greens run</th><th>Average green · sim</th><th>Expected green · formula</th>
-      <th>Gap-outs</th><th>Max-outs</th><th>Skipped</th></tr></thead><tbody>`;
+      <th>Gap-outs</th><th>Max-outs</th><th>Skipped</th><th>Ped calls</th></tr></thead><tbody>`;
     for (const p of analysis.plan.order) {
       const st = ctrl.stats.phases[p];
       const ex = actEstimate.phases[p];
       html += `<tr><td>φ${p} ${Signal.phaseLabel(p)}</td><td>${st.runs}</td>
         <td>${st.runs ? (st.green / st.runs).toFixed(1) + ' s' : '–'}</td>
         <td>${analysis.plan.phases[p].green.toFixed(1)} s</td>
-        <td>${st.gapOuts}</td><td>${st.maxOuts}</td><td>${st.skips}</td></tr>`;
+        <td>${st.gapOuts}</td><td>${st.maxOuts}</td><td>${st.skips}</td><td>${Peds.crosswalkOfPhase(p) ? `${st.pedCalls}${st.pedHolds ? ` (${st.pedHolds} held past max)` : ''}` : '–'}</td></tr>`;
     }
     el('actStats').innerHTML = html + '</tbody>';
     const st = ctrl.stats;
@@ -341,7 +475,10 @@
       const lim = r.limit === 'max' ? ` → G<sub>max</sub> = <b>${fmt(t.green)} s</b> (max-out)` : r.limit === 'min' ? ` → G<sub>min</sub> = <b>${fmt(t.minGreen)} s</b>` : '';
       const shown = e.plan.phases[r.phase].green;
       const rest = shown > r.G + 0.05 ? ` <span class="note">rests in green until the other ring is done: ${shown.toFixed(2)} s</span>` : '';
-      return `${name(r)}: ${fmt(settings.startupLost)} + ${r.g_s.toFixed(2)} + ${r.ext.toFixed(2)} = ${r.limit ? r.raw.toFixed(2) + ' s' : `<b>${r.raw.toFixed(2)} s</b>`}${lim}${rest}`;
+      const pedLine = r.ped
+        ? `<br>&nbsp;&nbsp;pedestrians: P = 1 − e<sup>−${fmt(r.ped.vPed)} × ${r.r.toFixed(2)} / 3600</sup> = ${r.ped.P.toFixed(3)} → G<sub>e</sub> = ${r.ped.P.toFixed(3)} × max(${r.ped.Gbase.toFixed(2)}, ${r.ped.Gped.toFixed(2)}) + ${(1 - r.ped.P).toFixed(3)} × ${r.ped.Gbase.toFixed(2)} = <b>${r.G.toFixed(2)} s</b>`
+        : '';
+      return `${name(r)}: ${fmt(settings.startupLost)} + ${r.g_s.toFixed(2)} + ${r.ext.toFixed(2)} = ${r.limit || r.ped ? r.raw.toFixed(2) + ' s' : `<b>${r.raw.toFixed(2)} s</b>`}${lim}${rest}${pedLine}`;
     }).join('<br>') + `<br>Expected cycle: C = <b>${e.C.toFixed(2)} s</b>`;
     const kmin = Performance.actuatedKmin(PT);
     const kLines = [];
@@ -933,6 +1070,7 @@
     // 4 times a second is plenty for reading the numbers.
     if (timestamp - lastPerfUpdate > 250) {
       renderPerformance();
+      renderPedResults();
       if (state.sim.ctrl) { renderHistory(); renderActuatedStats(); }
       lastPerfUpdate = timestamp;
     }
@@ -945,5 +1083,6 @@
   renderDiagram();
   renderFormulas();
   renderPerformance();
+  renderPedTables();
   requestAnimationFrame(frame);
 })();

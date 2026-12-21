@@ -69,6 +69,16 @@ const Actuated = (function () {
     return { v, s, r, q, g_s, ext, raw, G, limit };
   }
 
+  /*
+   * Stage 10: expected green when pedestrians may push the button.
+   *   P   = 1 − e^(−v_ped · r / 3600)   (someone arrived during the red)
+   *   G_e = P · max(G, G_ped) + (1 − P) · G
+   */
+  function pedCallGreen(Gbase, Gped, vPed, r) {
+    const P = 1 - Math.exp(-(vPed * r) / 3600);
+    return { P, Gped, Gbase, G: P * Math.max(Gbase, Gped) + (1 - P) * Gbase };
+  }
+
   // The lane group that needs the most green in phase p, and the flow that
   // actuates the phase's detectors.
   function phaseDemand(settings, analysis, p) {
@@ -121,7 +131,17 @@ const Actuated = (function () {
           Gmin: settings.timing[p].minGreen, Gmax: settings.timing[p].green,
         });
         rows[p] = { phase: p, label: plan.phases[p].label, group: dm.group, qVph: dm.qVph, C: plan.C, ...row };
-        const next = 0.5 * tm[p].green + 0.5 * row.G;
+        // Stage 10: someone who arrived at the crosswalk during the red pushes the
+        // button, and the green is held to at least G_ped. Chance of a call
+        // (Poisson): P = 1 − e^(−v_ped · r / 3600). Expected green:
+        //   G_e = P · max(G, G_ped) + (1 − P) · G
+        const cw = typeof Peds !== 'undefined' && settings.peds ? Peds.crosswalkOfPhase(p) : null;
+        if (cw && settings.peds.volume[cw.id] > 0) {
+          const pc = pedCallGreen(row.G, Peds.pedTiming(settings)[cw.id].Gped, settings.peds.volume[cw.id], r);
+          rows[p].ped = { crosswalk: cw.id, vPed: settings.peds.volume[cw.id], ...pc };
+          rows[p].G = pc.G;
+        }
+        const next = 0.5 * tm[p].green + 0.5 * rows[p].G;
         change = Math.max(change, Math.abs(next - tm[p].green));
         tm[p].green = next;
       }
@@ -150,6 +170,7 @@ const Actuated = (function () {
       barrierStart: 0,
       cycleStart: 0,
       windows: {},
+      pedWindows: { N: [], E: [], S: [], W: [] }, // WALK given to pedestrian calls (Stage 10)
       visit: [],            // windows opened during the current barrier
       history: [],          // { ring, phase, interval, start, end } for the diagram
       stats: null,
@@ -181,6 +202,7 @@ const Actuated = (function () {
       for (const id of Object.keys(ctrl.windows)) {
         for (const k of ['T', 'L']) ctrl.windows[id][k] = ctrl.windows[id][k].filter((w) => w.end > t - 400);
       }
+      for (const id of Object.keys(ctrl.pedWindows)) ctrl.pedWindows[id] = ctrl.pedWindows[id].filter((w) => w.fdwEnd > t - 400);
       for (const ring of ctrl.rings) {
         ring.seq = Signal.ringSequence(s, ring.ring, b);
         const first = nextWithCall(ring, -1, t);
@@ -206,8 +228,21 @@ const Actuated = (function () {
       Object.assign(ring, {
         idx, phase: p, interval: 'green', start: t, greenStart: t,
         minEnd: t + tm.minGreen, maxEnd: t + tm.green, lastAct: -Infinity,
-        ready: false, reason: null, nextIdx: null,
+        ready: false, reason: null, nextIdx: null, ped: null,
       });
+      // Stage 10: someone pushed the button at this phase's crosswalk → give WALK
+      // now, then flashing DON'T WALK. The green lasts at least G_ped, even past
+      // the maximum green (pedestrian timing is never cut short).
+      const cw = typeof Peds !== 'undefined' && sim.peds ? Peds.crosswalkOfPhase(p) : null;
+      if (cw && Peds.hasCall(sim, cw.id, t)) {
+        const pt = Peds.pedTiming(s)[cw.id];
+        const w = { open: t, close: t + s.peds.walk, fdwEnd: t + s.peds.walk + pt.FDW };
+        ctrl.pedWindows[cw.id].push(w);
+        ring.ped = w;
+        ring.minEnd = Math.max(ring.minEnd, t + pt.Gped);
+        ring.maxEnd = Math.max(ring.maxEnd, t + pt.Gped);
+        ctrl.stats.phases[p].pedCalls++;
+      }
       const w = { open: t + s.startupLost, close: Infinity, end: Infinity, protected: ph.move === 'L', phase: p };
       ring.window = w;
       const lists = ctrl.windows[ph.approach];
@@ -254,7 +289,9 @@ const Actuated = (function () {
       const st = ctrl.stats.phases[p];
       st.runs++;
       st.green += t - ring.greenStart;
-      if (ring.reason === 'max') st.maxOuts++; else st.gapOuts++;
+      if (ring.reason === 'max') st.maxOuts++;
+      else if (ring.reason === 'ped') st.pedHolds++;
+      else st.gapOuts++;
       endHistory(ring, t);
       ring.interval = 'yellow';
       ring.start = t;
@@ -281,6 +318,8 @@ const Actuated = (function () {
         if (ring.interval === 'green') {
           // Max-out if the gap timer (or the minimum) would have run past the maximum.
           ring.reason = Math.max(ring.minEnd, ring.lastAct + s.passageTime) >= ring.maxEnd - 1e-9 ? 'max' : 'gap';
+          // Kept green past G_max only because pedestrians needed the time: 'ped'.
+          if (ring.ped && t > ring.greenStart + s.timing[ring.phase].green + 1e-9) ring.reason = 'ped';
           const next = nextWithCall(ring, ring.idx, t);
           if (next !== null) { ring.nextIdx = next; terminate(ring, t); }
           else ring.ready = true; // last phase of the ring: rest in green
@@ -346,11 +385,11 @@ const Actuated = (function () {
 
   function resetStats(ctrl) {
     ctrl.stats = { cycles: 0, cycleTotal: 0, phases: {} };
-    for (let p = 1; p <= 8; p++) ctrl.stats.phases[p] = { runs: 0, green: 0, gapOuts: 0, maxOuts: 0, skips: 0, actuations: 0 };
+    for (let p = 1; p <= 8; p++) ctrl.stats.phases[p] = { runs: 0, green: 0, gapOuts: 0, maxOuts: 0, skips: 0, actuations: 0, pedCalls: 0, pedHolds: 0 };
   }
 
   return {
-    gapOutProbability, expectedExtension, queueServiceTime, phaseGreen, phaseDemand, estimate,
+    gapOutProbability, expectedExtension, queueServiceTime, phaseGreen, pedCallGreen, phaseDemand, estimate,
     createController,
   };
 })();
