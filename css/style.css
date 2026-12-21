@@ -424,3 +424,41 @@ body.actuated .fixed-only-block { display: none; }
   .signal-table input { width: 4.3em; }
   .signal-table td, .signal-table th { padding: 4px 3px; }
 }
+
+/* ===== Stage 13: plain-English layout and the "Show the math" switch ===== */
+body.math-hidden .math,
+body.math-hidden .math-only,
+body.math-hidden .sym,
+body.math-hidden .vars-title,
+body.math-hidden .vars,
+body.math-hidden .steps > li:not(.result),
+body.math-hidden .steps .formula { display: none !important; }
+body:not(.math-hidden) .plain-only { display: none !important; }
+
+.math-toggle {
+  font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  border: 1px solid #475569; border-radius: 999px; padding: 6px 14px;
+  background: transparent; color: #fff; white-space: nowrap;
+}
+.math-toggle::before { content: "Σ"; font-family: Georgia, serif; margin-right: 6px; }
+.math-toggle[aria-pressed="true"] { background: #fff; color: #0f172a; border-color: #fff; }
+.math-toggle:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.header-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.intro { padding-top: 16px; padding-bottom: 16px; }
+.intro h2 { margin-bottom: 8px; }
+.intro-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); counter-reset: step; }
+.intro-steps li { counter-increment: step; position: relative; padding-left: 34px; line-height: 1.45; }
+.intro-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 24px; height: 24px;
+  border-radius: 50%; background: #0f172a; color: #fff; font-weight: 700; font-size: 0.85rem;
+  display: flex; align-items: center; justify-content: center; }
+.intro .tip { margin: 12px 0 0; font-size: 0.92rem; color: #374151; }
+
+.math-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.math-cta h2 { margin: 0 0 4px; }
+.math-cta p { margin: 0; color: var(--muted); }
+
+details.advanced { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+details.advanced > summary { cursor: pointer; font-weight: 600; color: #374151; }
+details.advanced[open] > summary { margin-bottom: 10px; }
