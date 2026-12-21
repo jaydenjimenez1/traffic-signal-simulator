@@ -31,6 +31,9 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - A traffic level slider (25–250%) that scales every volume at once, and shows how far your timing can go
 - "Most cars per hour": tries every cycle length, charts cars per hour against delay, marks the least-delay
   and most-cars cycles, applies one with a click, and checks them in the simulation
+- A [ramp metering page](ramp.html): a freeway on-ramp in the Cell Transmission Model with merge capacity,
+  capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
+  an animation, charts over time, speed heatmaps, and your meter compared with no meter
 - A ring-and-barrier diagram and a per-approach timing diagram with a live cursor
 - Every formula shown with your numbers plugged in and every variable defined
 - [Automated tests](tests/) that check the math against hand-calculated values
@@ -52,6 +55,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | File | Purpose |
 |---|---|
 | `index.html` | The simulator page |
+| `ramp.html` | The ramp metering page |
 | `about.html` | What the model covers, its assumptions and limitations, formulas, references |
 | `css/style.css` | All styling (responsive layout) |
 | `js/signal.js` | Ring-and-barrier signal timing: phase order, barriers, cycle length, what each approach sees at time t |
@@ -62,11 +66,13 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/actuated.js` | Actuated control: expected-green formulas and the controller (gap-out, max-out, skips) |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
+| `js/ramp.js` | Ramp metering: freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
+| `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`, `ramp`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions
@@ -74,7 +80,8 @@ which keeps them easy to test.
 A fixed lane layout (L | T … | TR), a standard ring-and-barrier layout (fixed-time, or a simple actuated
 controller with stop-line detectors),
 a point queue, constant headways, an isolated intersection with random arrivals, and pedestrians that
-cars don't yet yield to. See the
+cars don't yet yield to. The ramp page treats traffic as a fluid with one stream for all lanes, no off-ramps,
+and a breakdown that happens as soon as demand passes capacity. See the
 [About page](about.html) for the full list and the limitations.
 
 ## References

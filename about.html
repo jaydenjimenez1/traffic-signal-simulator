@@ -16,6 +16,7 @@
       </div>
       <nav class="site-nav" aria-label="Site">
         <a href="./">Simulator</a>
+        <a href="ramp.html">Ramp meter</a>
         <a href="about.html" aria-current="page">About</a>
         <a href="tests/">Tests</a>
       </nav>
@@ -116,6 +117,45 @@
       <p>Crossing times are calculated exactly, not rounded to animation frames, so the results don’t
         depend on the speed setting or how fast the computer is. Vehicles are let through in time order
         across all lanes, because a left-turner reacts to oncoming vehicles in other lanes.</p>
+    </section>
+
+    <section class="card" id="ramp">
+      <h2>The ramp metering page</h2>
+      <p>A <a href="ramp.html">separate page</a> models a freeway on-ramp with a ramp meter, over a 2.5-hour peak period.</p>
+      <ul>
+        <li><b>Freeway:</b> 2 miles before the merge and 0.5 mile after it, cut into cells as long as a car travels at free-flow
+          speed in 4 s (0.072 mi at 65 mph). Every 4 s each cell passes on what it can send (its cars, up to capacity) but no more
+          than the next cell can receive (its free room). This is Daganzo’s Cell Transmission Model with a triangular
+          flow–density diagram: capacity from the HCM, a jam density, and a backward wave speed that follows from them.</li>
+        <li><b>Merge and capacity drop:</b> the ramp joins at the merge cell. If the cars arriving there are more than its capacity,
+          the merge breaks down and then discharges (1 − δ)·Q, with δ = 10% by default, until the queue at and just before it has
+          cleared. When both sides want more than fits, the ramp gets the share p = n<sub>r</sub> / (N + n<sub>r</sub>) of the room.</li>
+        <li><b>Demand:</b> mainline and ramp demand at a shoulder level (70%) for 30 minutes, rising over 15 minutes to the peak hour,
+          then falling over 15 minutes and staying at the shoulder level until 2.5 h. Cars that can’t enter the 2-mile map wait in a
+          queue past its edge, and their delay is counted.</li>
+        <li><b>Ramp:</b> a queue in front of the meter with room for L<sub>r</sub>·n<sub>r</sub> / 25 ft cars. Beyond that, the queue
+          spills onto the city street.</li>
+        <li><b>Meter:</b> none, a fixed rate, or a responsive (demand–capacity) meter that sets r = margin·Q − q<sub>up</sub> every 20 s
+          from a detector 0.5 mi upstream. Rates stay between 240 and 900 veh/h per ramp lane (one car per green). An optional queue
+          override lets in the arriving cars plus enough to bring the queue back to the threshold within a minute.</li>
+        <li><b>Results:</b> each change runs the model twice, with your meter and with no meter, and compares the cars through the
+          merge in the peak hour, total delay (freeway, ramp and the queue past the map edge), the longest freeway and ramp queues,
+          the longest ramp wait (first in, first out), spillback and override time.</li>
+      </ul>
+      <h3>Ramp metering simplifications</h3>
+      <ul>
+        <li><b>Traffic is a fluid, not individual cars.</b> The freeway and the ramp move fractions of cars, and the meter lets cars
+          through at a steady rate instead of one per green. The dots in the animation are drawn from the densities, about 4 cars per dot.</li>
+        <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. The merge has no acceleration lane:
+          it is the cell where the ramp joins.</li>
+        <li><b>Breakdown is certain and instant.</b> In real traffic, breakdown is random: a merge near capacity may hold for a while
+          or break down below it. Here it breaks down in the first 4 s that demand passes capacity, and recovers only after its queue clears.</li>
+        <li><b>The same peak every time.</b> Demand follows a fixed shape with no randomness, so the results repeat exactly.</li>
+        <li><b>No ALINEA.</b> Feedback meters such as ALINEA (Papageorgiou et al., 1991) watch occupancy just past the merge. In a
+          triangular flow–density diagram the occupancy only reaches its critical value at capacity, so such a meter has nothing to
+          react to before breakdown. The page uses the demand–capacity meter instead, which reacts to the flow measured upstream.</li>
+        <li><b>Drivers don’t divert.</b> Nobody avoids a long ramp queue by using another ramp or street.</li>
+      </ul>
     </section>
 
     <section class="card">
@@ -346,6 +386,21 @@
         </tbody>
       </table>
 
+      <h3>Ramp metering (<a href="ramp.html">ramp page</a>)</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>c = 2200 + 10 (v<sub>f</sub> − 50) ≤ 2400; Q = N c</th><td>HCM basic freeway capacity per lane and for N lanes</td></tr>
+          <tr><th>k<sub>c</sub> = Q / v<sub>f</sub>; k<sub>j</sub> = N k<sub>jam</sub>; w = Q / (k<sub>j</sub> − k<sub>c</sub>)</th><td>Critical density, jam density, backward wave speed</td></tr>
+          <tr><th>S = min(v<sub>f</sub> k, Q); R = min(Q, w (k<sub>j</sub> − k)); y = min(S<sub>up</sub>, R<sub>down</sub>)</th><td>Cell Transmission Model: send, receive, flow between cells</td></tr>
+          <tr><th>Q<sub>drop</sub> = (1 − δ) Q</th><td>Merge discharge after breakdown</td></tr>
+          <tr><th>r = Q − v<sub>up</sub>; r = margin·Q − q<sub>up</sub></th><td>Demand–capacity meter rate (fixed, and responsive every 20 s), 240–900 veh/h per lane</td></tr>
+          <tr><th>N<sub>store</sub> = L<sub>r</sub> n<sub>r</sub> / 25</th><td>Cars the ramp holds</td></tr>
+          <tr><th>queue = (v<sub>ramp</sub> − r) T; wait ≈ queue / r</th><td>Input–output ramp queue and wait</td></tr>
+          <tr><th>p = n<sub>r</sub> / (N + n<sub>r</sub>)</th><td>Ramp share of the merge when both sides are full</td></tr>
+          <tr><th>u = (q<sub>2</sub> − q<sub>1</sub>) / (k<sub>2</sub> − k<sub>1</sub>)</th><td>Shockwave speed: how fast the back of the freeway queue moves</td></tr>
+        </tbody>
+      </table>
+
       <h3>Symbols</h3>
       <p class="symbols">
         <i>G</i>, <i>Y</i>, <i>AR</i>: green, yellow, all-red (s) ·
@@ -383,7 +438,15 @@
           minimum green, the expected green with pedestrian calls, pedestrian delay and LOS, and simulated pedestrians
           on fixed-time WALK and on an actuated push-button call that holds the green;
           and Stage 10b: the capacity multiple, the cycle for a target v/c, the cars per hour of a timing plan at a
-          chosen cycle, and the cycle with the most cars per hour.</li>
+          chosen cycle, and the cycle with the most cars per hour;
+          and Stage 11: freeway capacity, the flow–density diagram, ramp storage, the meter rate, the input–output queue,
+          the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override.</li>
+        <li>Stage 11 check, ramp page defaults (3 lanes at 65 mph, 6,300 + 800 veh/h in the peak). No meter: the merge breaks down at
+          minute 46 (hand calculation: 44.6 min, when demand passes 7,050 veh/h) and then discharges 6,362 veh/h in the peak hour
+          against 6,345 from (1 − δ)Q; the back of the freeway queue moved 6.9 mph upstream against 6.86 mph from the shockwave formula.
+          Fixed meter at 750 veh/h: no breakdown, 7,046 veh/h, a longest ramp queue of 52.6 cars (52.60 by hand) and a longest wait of
+          4.3 min (4.2 by hand). Total delay: 736 vehicle-hours with no meter, 41 with the fixed meter, 76 with the responsive meter.
+          Every car that arrives is either counted out or still in the system at the end.</li>
         <li>Stage 10b check, default page settings at a traffic level of 180% (3,474 veh/h arriving), 1 simulated hour after a
           10-minute warm-up, same random traffic: the page’s timing (C = 79 s) let 3,136 cars cross and left 320 waiting;
           Webster’s cycle (140 s) let 3,365 cross with 68 waiting; the most-cars-per-hour cycle (95 s, X<sub>max</sub> = 0.99)
@@ -414,6 +477,15 @@
     <section class="card">
       <h2>References</h2>
       <ul class="refs">
+        <li>Daganzo, C. F. “The cell transmission model: A dynamic representation of highway traffic consistent with the
+          hydrodynamic theory.” <i>Transportation Research Part B</i> 28(4), 1994. And “The cell transmission model, part II:
+          Network traffic,” <i>Transportation Research Part B</i> 29(2), 1995. (Cells, sending and receiving, the merge rule.)</li>
+        <li>Federal Highway Administration. <i>Ramp Management and Control Handbook</i>, FHWA-HOP-06-001, 2006.
+          (Meter rates, demand–capacity metering, ramp storage and queue override.)</li>
+        <li>Chung, K., J. Rudjanakanoknad and M. J. Cassidy. “Relation between traffic density and capacity drop at three freeway
+          bottlenecks.” <i>Transportation Research Part B</i> 41(1), 2007. (The capacity drop after breakdown.)</li>
+        <li>Papageorgiou, M., H. Hadj-Salem and J.-M. Blosseville. “ALINEA: A local feedback control law for on-ramp metering.”
+          <i>Transportation Research Record</i> 1320, 1991.</li>
         <li>Transportation Research Board. <i>Highway Capacity Manual: A Guide for Multimodal Mobility
           Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds.)</li>
         <li>Transportation Research Board. <i>Highway Capacity Manual 2010</i> and <i>Highway Capacity Manual
@@ -449,7 +521,7 @@
   </main>
 
   <footer class="wrap site-footer">
-    <p><a href="./">Simulator</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
+    <p><a href="./">Simulator</a> · <a href="ramp.html">Ramp meter</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
   </footer>
 </body>
 </html>
