@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corridor Coordination · Traffic Signal Timing Simulator</title>
+  <meta name="description" content="Coordinate several traffic signals along a street: common cycle, offsets, green waves, a time-space diagram and progression bandwidth in both directions.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="corridor-page">
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>Corridor Coordination</h1>
+        <p class="tagline">Time a row of signals so cars catch a green wave, and see why it's hard to do in both directions</p>
+      </div>
+      <nav class="site-nav" aria-label="Site">
+        <a href="./">Simulator</a>
+        <a href="ramp.html">Ramp meter</a>
+        <a href="corridor.html" aria-current="page">Corridor</a>
+        <a href="about.html">About</a>
+        <a href="tests/">Tests</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <!-- ===== Street view and time-space diagram ===== -->
+    <section class="card full">
+      <canvas id="street" role="img" aria-label="A street seen from above with a row of signals. Eastbound cars drive to the right in the lower lane, westbound cars to the left in the upper lane."></canvas>
+      <div class="playback">
+        <button id="playPause" class="btn primary" type="button">Pause</button>
+        <label class="speed">Show
+          <select id="scenario">
+            <option value="mine">Your offsets</option>
+            <option value="zero">No coordination</option>
+          </select>
+        </label>
+        <label class="speed">Speed
+          <select id="speed">
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="5" selected>5×</option>
+            <option value="10">10×</option>
+          </select>
+        </label>
+      </div>
+
+      <h2 class="compare-title">Time-space diagram</h2>
+      <p class="hint">Time goes right and distance goes up. Each signal is a row: green when the main street may go, red when it may not.
+        A car's path is a line: sloped while it drives, flat while it waits. The shaded strips are the <b>green bands</b>, where a car
+        can drive the whole street at the progression speed without stopping. Click or tap the diagram to move the street view to that time.</p>
+      <div class="ts-legend" id="tsLegend"></div>
+      <div class="control-row">
+        <label><input type="checkbox" id="showEB" checked> Eastbound cars</label>
+        <label><input type="checkbox" id="showWB" checked> Westbound cars</label>
+        <label><input type="checkbox" id="showBands" checked> Green bands</label>
+      </div>
+      <div class="ts-wrap" id="tsWrap"></div>
+      <div class="tp-tip" id="tsTip" hidden></div>
+    </section>
+
+    <!-- ===== Inputs ===== -->
+    <section class="card controls-card">
+      <h2>Street and traffic</h2>
+      <p class="hint">One lane each way. Every signal uses the same cycle length so the pattern repeats.</p>
+      <div class="settings-grid">
+        <label>Progression speed <span class="sym">v</span><span class="unit">mph</span>
+          <input type="number" data-p="speed" value="35" min="20" max="60" step="1"></label>
+        <label>Cycle length <span class="sym">C</span><span class="unit">s</span>
+          <input type="number" data-p="cycle" value="90" min="40" max="180" step="1"></label>
+        <label>Saturation flow <span class="sym">s</span><span class="unit">veh/h/lane</span>
+          <input type="number" data-p="satFlow" value="1800" min="1200" max="2000" step="50"></label>
+        <label>Eastbound demand <span class="sym">v<sub>EB</sub></span><span class="unit">veh/h</span>
+          <input type="number" data-p="demandEB" value="600" min="0" max="1500" step="50"></label>
+        <label>Westbound demand <span class="sym">v<sub>WB</sub></span><span class="unit">veh/h</span>
+          <input type="number" data-p="demandWB" value="500" min="0" max="1500" step="50"></label>
+      </div>
+      <p class="error" role="alert" hidden></p>
+    </section>
+
+    <section class="card controls-card">
+      <h2>Signals</h2>
+      <p class="hint">Signal 1 is the west end. Offset = when the main-street green starts, in seconds after signal 1's green starts.</p>
+      <div class="table-scroll">
+        <table class="timing-table signal-table" id="signalTable"></table>
+      </div>
+      <div class="control-row">
+        <button id="addSignal" class="btn" type="button">Add a signal</button>
+        <button id="removeSignal" class="btn" type="button">Remove the last</button>
+      </div>
+      <h3 class="compare-title">Set the offsets</h3>
+      <div class="control-row offset-buttons">
+        <button class="btn" type="button" data-offsets="EB">Green wave eastbound</button>
+        <button class="btn" type="button" data-offsets="WB">Green wave westbound</button>
+        <button class="btn primary" type="button" data-offsets="both">Best for both ways</button>
+        <button class="btn" type="button" data-offsets="zero">No coordination (all 0)</button>
+      </div>
+      <p class="status-text" id="offsetStatus" aria-live="polite"></p>
+    </section>
+
+    <!-- ===== Results ===== -->
+    <section class="card full">
+      <h2>Your offsets vs. no coordination</h2>
+      <p class="hint">One simulated hour after a 10-minute warm-up, with the same random cars for both. A car counts as stopped at a signal if it waits more than 2 s.</p>
+      <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
+      <div class="table-scroll"><table class="compare" id="results"></table></div>
+      <p class="hint" id="resultNote"></p>
+    </section>
+
+    <!-- ===== Math ===== -->
+    <section class="card full math">
+      <h2>The math</h2>
+
+      <div class="formula-block">
+        <h3>Travel time between signals</h3>
+        <p class="formula">t = x / (1.467 v)</p>
+        <p class="plugged" id="mTravel"></p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Green-wave offsets</h3>
+        <p class="formula">θ<sub>EB,i</sub> = t<sub>i</sub> mod C &nbsp;·&nbsp; θ<sub>WB,i</sub> = −t<sub>i</sub> mod C</p>
+        <p class="plugged" id="mOffsets"></p>
+        <p class="note">Each signal turns green just as a car that left signal 1 on green arrives. Westbound, it's the other way round.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Bandwidth</h3>
+        <p class="formula">s<sub>j</sub> = (θ<sub>j</sub> − T<sub>j</sub>) mod C &nbsp;·&nbsp; b = width of the overlap of all [s<sub>j</sub>, s<sub>j</sub> + g<sub>j</sub>)</p>
+        <p class="plugged" id="mBand"></p>
+        <p class="note">T<sub>j</sub> is the travel time to signal j from where the trip starts: signal 1 eastbound, the last signal westbound.
+          Subtracting it lets you "ride along" with a car: s<sub>j</sub> is when signal j turns green as that car sees it.
+          A window past C wraps into the next cycle: with C = 90, [66.6, 111.6) means 66.6–90 and 0–21.6.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Bandwidth efficiency</h3>
+        <p class="formula">E = b / C</p>
+        <p class="plugged" id="mEff"></p>
+        <p class="note">About 40–55% is often called good progression. A one-way wave can at most reach the shortest green.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>When a wave works both ways</h3>
+        <p class="formula">d = v C / 2</p>
+        <p class="plugged" id="mAlt"></p>
+        <p class="note">If neighbouring signals are this far apart, timing them half a cycle apart ("alternate" timing) gives both directions a wave.</p>
+      </div>
+
+      <div class="formula-block">
+        <h3>Headway and queue clearance</h3>
+        <p class="formula">h = 3600 / s &nbsp;·&nbsp; clearance ≈ n<sub>queue</sub> × h</p>
+        <p class="plugged" id="mHead"></p>
+        <p class="note">Cars already waiting at a signal (turning in, or cut off from the last platoon) leave first. An engineer often starts that
+          signal's green this much earlier so the platoon doesn't have to wait behind them.</p>
+      </div>
+
+      <h3 class="vars-title">Variables</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>v</th><td>Progression speed (the speed the wave is designed for)</td><td>mph</td></tr>
+          <tr><th>x<sub>i</sub>, d</th><td>Distance of signal i from signal 1; distance between neighbours</td><td>ft</td></tr>
+          <tr><th>t<sub>i</sub>, T<sub>j</sub></th><td>Travel time at v from signal 1; from the start of the trip</td><td>s</td></tr>
+          <tr><th>C</th><td>Common cycle length</td><td>s</td></tr>
+          <tr><th>θ<sub>i</sub></th><td>Offset: start of signal i's main-street green after signal 1's</td><td>s</td></tr>
+          <tr><th>g<sub>j</sub></th><td>Main-street green at signal j</td><td>s</td></tr>
+          <tr><th>s<sub>j</sub></th><td>Green start as seen by a car riding the wave</td><td>s</td></tr>
+          <tr><th>b, E</th><td>Bandwidth; bandwidth as a share of the cycle</td><td>s, %</td></tr>
+          <tr><th>s, h</th><td>Saturation flow; time between cars leaving a queue</td><td>veh/h, s</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p><a href="./">Simulator</a> · <a href="ramp.html">Ramp meter</a> · <a href="corridor.html">Corridor</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
+  </footer>
+
+  <script src="js/corridor.js"></script>
+  <script src="js/corridor-app.js"></script>
+</body>
+</html>

@@ -34,6 +34,9 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - A [ramp metering page](ramp.html): a freeway on-ramp in the Cell Transmission Model with merge capacity,
   capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
   an animation, charts over time, speed heatmaps, and your meter compared with no meter
+- A [corridor coordination page](corridor.html): 2–6 signals on one street with a common cycle and offsets, green waves
+  in either direction or the best for both, progression bandwidth, a time-space diagram with car paths and green bands,
+  an animated street view, and your offsets compared with no coordination
 - A ring-and-barrier diagram and a per-approach timing diagram with a live cursor
 - Every formula shown with your numbers plugged in and every variable defined
 - [Automated tests](tests/) that check the math against hand-calculated values
@@ -56,6 +59,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 |---|---|
 | `index.html` | The simulator page |
 | `ramp.html` | The ramp metering page |
+| `corridor.html` | The corridor coordination page |
 | `about.html` | What the model covers, its assumptions and limitations, formulas, references |
 | `css/style.css` | All styling (responsive layout) |
 | `js/signal.js` | Ring-and-barrier signal timing: phase order, barriers, cycle length, what each approach sees at time t |
@@ -68,11 +72,13 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
 | `js/ramp.js` | Ramp metering: freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
 | `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
+| `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
+| `js/corridor-app.js` | The corridor page: street view, time-space diagram, inputs and formulas |
 | `js/draw.js` | Canvas drawing and car animation |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`, `ramp`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`, `ramp`, `corridor`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions
@@ -81,7 +87,8 @@ A fixed lane layout (L | T … | TR), a standard ring-and-barrier layout (fixed-
 controller with stop-line detectors),
 a point queue, constant headways, an isolated intersection with random arrivals, and pedestrians that
 cars don't yet yield to. The ramp page treats traffic as a fluid with one stream for all lanes, no off-ramps,
-and a breakdown that happens as soon as demand passes capacity. See the
+and a breakdown that happens as soon as demand passes capacity. The corridor page uses point queues, one lane each
+way, through traffic only and a single progression speed. See the
 [About page](about.html) for the full list and the limitations.
 
 ## References

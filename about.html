@@ -17,6 +17,7 @@
       <nav class="site-nav" aria-label="Site">
         <a href="./">Simulator</a>
         <a href="ramp.html">Ramp meter</a>
+        <a href="corridor.html">Corridor</a>
         <a href="about.html" aria-current="page">About</a>
         <a href="tests/">Tests</a>
       </nav>
@@ -155,6 +156,38 @@
           triangular flow–density diagram the occupancy only reaches its critical value at capacity, so such a meter has nothing to
           react to before breakdown. The page uses the demand–capacity meter instead, which reacts to the flow measured upstream.</li>
         <li><b>Drivers don’t divert.</b> Nobody avoids a long ramp queue by using another ramp or street.</li>
+      </ul>
+    </section>
+
+    <section class="card" id="corridor">
+      <h2>The corridor coordination page</h2>
+      <p>A <a href="corridor.html">separate page</a> models 2–6 signals along a two-way street with one lane each way.</p>
+      <ul>
+        <li><b>Signals:</b> every signal uses the same cycle length C. Each has a main-street green g (the same for both directions)
+          and an offset θ: when its green starts, in seconds after signal 1's. The side streets get the rest of the cycle.</li>
+        <li><b>Green waves:</b> the eastbound wave sets each offset to the travel time from signal 1 at the progression speed,
+          θ = x / (1.467 v) mod C. The westbound wave uses the travel time from the east end. “Best for both ways” searches offsets in
+          1-second steps, one signal at a time, from several starting guesses, for the largest eastbound + westbound bandwidth.</li>
+        <li><b>Bandwidth:</b> riding with a car at the progression speed, each signal’s green appears at s = (θ − T) mod C, where T is
+          the travel time from the start of the trip. The bandwidth is the overlap of all those green windows: the widest slice of each
+          cycle in which a car can enter and drive the whole street without stopping.</li>
+        <li><b>Simulation:</b> cars arrive at random (Poisson) at signal 1 eastbound and at the last signal westbound. Each drives at the
+          progression speed. At each signal it waits for green and for the car ahead to leave (one car per headway h = 3600 / s).
+          A car that waits more than 2 s counts as stopped. The results cover 1 hour after a 10-minute warm-up, with the same random
+          cars for your offsets and for no coordination.</li>
+      </ul>
+      <h3>Corridor simplifications</h3>
+      <ul>
+        <li><b>Point queues.</b> Waiting cars stack at the stop line instead of taking up road behind it, so a long queue never blocks the
+          signal upstream. The street view draws them in a line for clarity.</li>
+        <li><b>No speeding up or slowing down.</b> Cars move at the progression speed or wait; there is no start-up lost time, so a queue
+          leaves one car every h seconds from the first instant of green.</li>
+        <li><b>Only through traffic on the main street.</b> No cars turn on or off from the side streets, and no left-turn phases.
+          In real corridors those turning cars are often the queue waiting at the next signal.</li>
+        <li><b>One lane each way and one green for both directions.</b> No leading or lagging lefts, which engineers use to widen the
+          bands in both directions.</li>
+        <li><b>Everyone drives the progression speed.</b> Real platoons spread out because drivers choose different speeds.</li>
+        <li><b>The bandwidth search treats both directions as equally important</b> no matter how much traffic each has.</li>
       </ul>
     </section>
 
@@ -401,6 +434,18 @@
         </tbody>
       </table>
 
+      <h3>Corridor coordination (<a href="corridor.html">corridor page</a>)</h3>
+      <table class="vars">
+        <tbody>
+          <tr><th>t = x / (1.467 v)</th><td>Travel time over x ft at v mph</td></tr>
+          <tr><th>θ<sub>EB</sub> = t mod C; θ<sub>WB</sub> = −t mod C</th><td>Green-wave offsets, eastbound and westbound</td></tr>
+          <tr><th>s<sub>j</sub> = (θ<sub>j</sub> − T<sub>j</sub>) mod C; b = overlap of [s<sub>j</sub>, s<sub>j</sub> + g<sub>j</sub>)</th><td>Bandwidth: the green windows as a car riding the wave sees them</td></tr>
+          <tr><th>E = b / C</th><td>Bandwidth efficiency</td></tr>
+          <tr><th>d = v C / 2</th><td>Spacing at which alternate timing (half a cycle apart) gives a wave both ways</td></tr>
+          <tr><th>h = 3600 / s</th><td>Headway of cars leaving a queue</td></tr>
+        </tbody>
+      </table>
+
       <h3>Symbols</h3>
       <p class="symbols">
         <i>G</i>, <i>Y</i>, <i>AR</i>: green, yellow, all-red (s) ·
@@ -440,7 +485,14 @@
           and Stage 10b: the capacity multiple, the cycle for a target v/c, the cars per hour of a timing plan at a
           chosen cycle, and the cycle with the most cars per hour;
           and Stage 11: freeway capacity, the flow–density diagram, ramp storage, the meter rate, the input–output queue,
-          the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override.</li>
+          the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override;
+          and Stage 12: travel times, green-wave offsets, the spacing for alternate timing, bandwidth on hand-worked
+          two-signal cases, the offset search, and a simulated green wave.</li>
+        <li>Stage 12 check: on two signals with a green wave (C = 90 s, g = 45 s, 300 veh/h), every car reached signal 2 on green, the
+          delay was 15.1 s against 14.5 s from the HCM (uniform 13.5 s + random 1.0 s), and 0.64 of cars stopped against 0.60 from
+          (red + queue clearance) / C = (45 + 9) / 90. On the default corridor, total delay was 17.9 vehicle-hours per hour with no
+          coordination, 12.7 with the eastbound wave, 19.9 with the westbound wave (worse than none, because eastbound has more cars), and
+          9.6 with the best offsets for both ways (bandwidths 20.9 s eastbound and 24.9 s westbound).</li>
         <li>Stage 11 check, ramp page defaults (3 lanes at 65 mph, 6,300 + 800 veh/h in the peak). No meter: the merge breaks down at
           minute 46 (hand calculation: 44.6 min, when demand passes 7,050 veh/h) and then discharges 6,362 veh/h in the peak hour
           against 6,345 from (1 − δ)Q; the back of the freeway queue moved 6.9 mph upstream against 6.86 mph from the shockwave formula.
@@ -477,6 +529,10 @@
     <section class="card">
       <h2>References</h2>
       <ul class="refs">
+        <li>Federal Highway Administration. <i>Traffic Signal Timing Manual</i>, 2nd ed., NCHRP Report 812. Washington, DC, 2015.
+          (Coordination, offsets, time-space diagrams, bandwidth and queue clearance.)</li>
+        <li>Little, J. D. C., M. D. Kelson and N. H. Gartner. “MAXBAND: A program for setting signals on arteries and triangular
+          networks.” <i>Transportation Research Record</i> 795, 1981. (Maximizing two-way bandwidth.)</li>
         <li>Daganzo, C. F. “The cell transmission model: A dynamic representation of highway traffic consistent with the
           hydrodynamic theory.” <i>Transportation Research Part B</i> 28(4), 1994. And “The cell transmission model, part II:
           Network traffic,” <i>Transportation Research Part B</i> 29(2), 1995. (Cells, sending and receiving, the merge rule.)</li>
@@ -521,7 +577,7 @@
   </main>
 
   <footer class="wrap site-footer">
-    <p><a href="./">Simulator</a> · <a href="ramp.html">Ramp meter</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
+    <p><a href="./">Simulator</a> · <a href="ramp.html">Ramp meter</a> · <a href="corridor.html">Corridor</a> · <a href="about.html">About</a> · <a href="tests/">Tests</a></p>
   </footer>
 </body>
 </html>
