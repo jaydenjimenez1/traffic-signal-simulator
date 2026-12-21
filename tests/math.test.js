@@ -1087,3 +1087,70 @@ test('Ramp simulation: spillback and the queue override', (t) => {
   t.ok('Queue held at about 90% of storage', on.maxQueue < 0.9 * 160 + 1);
   t.ok('But the extra cars break down the merge', on.breakdownMin !== null);
 });
+
+/* ===================== Corridor coordination (Stage 12) ===================== */
+
+test('Corridor: travel times and green-wave offsets', (t) => {
+  // v = 35 × 1.467 = 51.345 ft/s. Signals at 0, 1200, 2700, 3700 ft.
+  // t = x / v: 1200 / 51.345 = 23.371 s, 2700 / 51.345 = 52.585 s, 3700 / 51.345 = 72.062 s
+  // Eastbound offsets = t mod 90: 0, 23.371, 52.585, 72.062
+  // Westbound offsets = −t mod 90: 0, 66.629, 37.415, 17.938
+  // Alternate timing works both ways when d = v C / 2 = 51.345 × 90 / 2 = 2310.5 ft
+  const p = Corridor.DEFAULTS;
+  const x = Corridor.positions(p.signals);
+  t.equal('Last signal at', x[3], 3700);
+  t.close('Travel time to signal 2', Corridor.travelTime(1200, 35), 23.371, 0.001);
+  const eb = Corridor.offsetsEB(p), wb = Corridor.offsetsWB(p);
+  t.close('EB offset, signal 3', eb[2], 52.585, 0.001);
+  t.close('EB offset, signal 4', eb[3], 72.062, 0.001);
+  t.close('WB offset, signal 2', wb[1], 66.629, 0.001);
+  t.close('WB offset, signal 4', wb[3], 17.938, 0.001);
+  t.close('Spacing for alternate timing', Corridor.alternateSpacing(35, 90), 2310.5, 0.1);
+});
+
+test('Corridor: bandwidth by hand', (t) => {
+  // Two signals 10 s apart (513.45 ft at 35 mph), C = 60, both greens 30 s.
+  // Offset 10: EB windows start at 0 − 0 = 0 and 10 − 10 = 0 → they line up: b = 30.
+  //   WB starts: signal 1: 0 − 10 = −10 → 50; signal 2: 10 − 0 = 10.
+  //   Windows [50, 80) = [50, 60) + [0, 20) and [10, 40) overlap on [10, 20): b = 10.
+  // Offset 0: EB starts 0 and −10 → 50: overlap [0, 20) → 20. WB: 50 and 0 → 20.
+  const mk = (off) => ({ speed: 35, cycle: 60, signals: [{ spacing: 0, green: 30, offset: 0 }, { spacing: 10 * 35 * 1.467, green: 30, offset: off }] });
+  t.close('Offset 10, EB', Corridor.bandwidth(mk(10), 'EB').width, 30, 1e-9);
+  t.close('Offset 10, WB', Corridor.bandwidth(mk(10), 'WB').width, 10, 1e-9);
+  t.close('Offset 0, EB', Corridor.bandwidth(mk(0), 'EB').width, 20, 1e-9);
+  t.close('Offset 0, WB', Corridor.bandwidth(mk(0), 'WB').width, 20, 1e-9);
+  // Default corridor with the eastbound offsets: every window starts together, so b = shortest green = 45 s (50% of C)
+  const p = Corridor.DEFAULTS;
+  const q = { ...p, signals: p.signals.map((s, i) => ({ ...s, offset: Corridor.offsetsEB(p)[i] })) };
+  const b = Corridor.bandwidth(q, 'EB');
+  t.close('Default EB wave', b.width, 45, 1e-6);
+  t.close('Efficiency', b.efficiency, 0.5, 1e-6);
+});
+
+test('Corridor: best offsets for both directions', (t) => {
+  // The search can't do worse than either one-way wave on b_EB + b_WB (each gives 45 + 0).
+  const p = Corridor.DEFAULTS;
+  const offs = Corridor.optimizeBoth(p);
+  const q = { ...p, signals: p.signals.map((s, i) => ({ ...s, offset: offs[i] })) };
+  const e = Corridor.bandwidth(q, 'EB').width, w = Corridor.bandwidth(q, 'WB').width;
+  t.equal('Signal 1 stays at 0', offs[0], 0);
+  t.ok('Sum of bandwidths at least 45 s', e + w >= 45 - 1e-9);
+  t.ok('Both directions get a band', e > 0 && w > 0);
+});
+
+test('Corridor simulation: a green wave stops cars only at the first signal', (t) => {
+  // Two signals 1200 ft apart, C = 90, greens 45 s, 300 veh/h eastbound, offset = 23.371 s.
+  // At signal 1 (HCM): d1 = 0.5 × 90 × (1 − 0.5)² / (1 − 0.333 × 0.5) = 11.25 / 0.8333 = 13.5 s
+  //   d2 = 900 × 0.25 × [(0.333 − 1) + √((0.333 − 1)² + 8 × 0.5 × 0.5 × 0.333 / (900 × 0.25))] = 1.0 s → about 14.5 s
+  // Stopped: red 45 s + queue clearance 3.75 × 2 / (1 − 300/1800) = 9 s → (45 + 9) / 90 = 0.60 of cars
+  // At signal 2 every car arrives on green, so it adds nothing.
+  const two = { speed: 35, cycle: 90, satFlow: 1800, demandEB: 300, demandWB: 0, seed: 12,
+    signals: [{ spacing: 0, green: 45, offset: 0 }, { spacing: 1200, green: 45, offset: 23.371 }] };
+  const s = Corridor.simulate(two).EB;
+  t.equal('Every car reaches signal 2 on green', s.onGreen, 1);
+  t.close('Delay ≈ 14.5 s', s.delay, 14.5, 1.5);
+  t.close('Stops ≈ 0.60 per car', s.stops, 0.6, 0.06);
+  const z = Corridor.simulate({ ...two, signals: two.signals.map((g) => ({ ...g, offset: 0 })) }).EB;
+  t.ok('No coordination: more delay', z.delay > s.delay + 5);
+  t.ok('No coordination: some cars meet red at signal 2', z.onGreen < 0.9);
+});
