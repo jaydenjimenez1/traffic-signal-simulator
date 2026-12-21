@@ -998,3 +998,92 @@ test('Most cars per hour: the longest allowed cycle, at the cost of delay', (t) 
   t.ok('More delay than at 90 s', o.best.delay > Throughput.evaluate(s, Throughput.timingForCycle(s, 90).finalTiming).delay);
   t.equal('Shortest cycle tried is enough for X ≤ 0.90', o.enough.C, 40);
 });
+
+/* ===================== Ramp metering (Stage 11) ===================== */
+
+test('Freeway capacity and the flow–density diagram', (t) => {
+  // HCM: c = 2200 + 10 (FFS − 50) = 2200 + 10 × 15 = 2350 pc/h/ln at 65 mph (max 2400)
+  // 3 lanes: Q = 3 × 2350 = 7050 veh/h; k_c = 7050 / 65 = 108.46 veh/mi
+  // k_j = 3 × 190 = 570 veh/mi; w = 7050 / (570 − 108.46) = 7050 / 461.54 = 15.275 mph
+  // 10% capacity drop: 0.9 × 7050 = 6345 veh/h
+  t.equal('Lane capacity at 65 mph', Ramp.laneCapacity(65), 2350);
+  t.equal('Lane capacity capped at 2400', Ramp.laneCapacity(75), 2400);
+  const d = Ramp.diagram(Ramp.DEFAULTS);
+  t.equal('Q', d.Q, 7050);
+  t.close('Critical density', d.kc, 108.4615, 0.0001);
+  t.equal('Jam density', d.kj, 570);
+  t.close('Backward wave speed', d.w, 15.275, 0.001);
+  t.equal('Discharge after breakdown', d.Qdrop, 6345);
+});
+
+test('Ramp storage, meter rate and the input–output queue', (t) => {
+  // Storage: 2000 ft × 2 lanes / 25 ft = 160 cars
+  // Demand–capacity rate: r = 7050 − 6300 = 750 veh/h (limits 2 × 240 = 480 to 2 × 900 = 1800)
+  // Queue in the peak hour: excess = 800 − 750 = 50 veh/h → 50 cars; fills 160 in 160 / 50 = 3.2 h = 192 min
+  // Wait ≈ 50 / 750 h = 4 min
+  // Responsive meter: r = 0.99 × 7050 − 6300 = 6979.5 − 6300 = 679.5 veh/h
+  const p = Ramp.DEFAULTS;
+  t.equal('Storage', Ramp.storage(p), 160);
+  const r = Ramp.demandCapacityRate(p);
+  t.equal('Meter rate', r.rate, 750);
+  t.equal('Slowest rate', r.min, 480);
+  t.equal('Fastest rate', r.max, 1800);
+  t.equal('Rate never below the minimum', Ramp.demandCapacityRate({ ...p, upstream: 6900 }).rate, 480);
+  const q = Ramp.rampQueue(800, 750, 1, 160);
+  t.equal('Excess', q.excess, 50);
+  t.equal('Queue after 1 h', q.queue, 50);
+  t.close('Time to fill', q.fillMin, 192, 1e-9);
+  t.close('Wait', q.waitMin, 4, 1e-9);
+  t.close('Responsive rate', Ramp.responsiveRate(7050, 99, 6300, r), 679.5, 1e-9);
+});
+
+test('Merge and shockwave', (t) => {
+  // Ramp share p = 2 / (3 + 2) = 0.4. Mainline 6300 + ramp 850 = 7150 > R = 7050:
+  //   ramp = mid(850, 7050 − 6300 = 750, 0.4 × 7050 = 2820) = 850 (it needs less than its share)
+  //   main = mid(6300, 7050 − 850 = 6200, 0.6 × 7050 = 4230) = 6200
+  // After breakdown (ramp 850): mainline in the queue q = 6345 − 850 = 5495 veh/h
+  //   k = 570 − 5495 / 15.275 = 210.262 veh/mi; arriving k = 6300 / 65 = 96.923 veh/mi
+  //   u = (5495 − 6300) / (210.262 − 96.923) = −805 / 113.339 = −7.103 mph (the back moves upstream)
+  const mg = Ramp.merge(6300, 850, 7050, 0.4);
+  t.equal('Ramp flow', mg.ramp, 850);
+  t.equal('Mainline flow', mg.main, 6200);
+  const mg2 = Ramp.merge(7000, 2000, 7050, 0.4);
+  t.equal('Both full: mainline gets the rest', mg2.main, 5050);
+  const b = Ramp.breakdown({ ...Ramp.DEFAULTS, ramp: 850 });
+  t.equal('Mainline flow in the queue', b.qMain, 5495);
+  t.close('Queue density', b.kQueue, 210.262, 0.001);
+  t.close('Shockwave speed', b.u, -7.103, 0.001);
+  t.equal('No breakdown if demand fits', Ramp.breakdown({ ...Ramp.DEFAULTS, ramp: 700 }), null);
+});
+
+test('Ramp simulation: no meter breaks down, the fixed meter does not', (t) => {
+  // Demand rises from 70% to 100% between minutes 30 and 45. With no meter it passes
+  // Q = 7050 when 7100 f = 7050, f = 0.99296: t = 30 + 15 × (0.99296 − 0.7) / 0.3 = 44.6 min.
+  // After that the merge discharges about 6345 veh/h.
+  const none = Ramp.simulate({ meter: 'none' }).totals;
+  t.ok('Breaks down between 44 and 48 min', none.breakdownMin > 44 && none.breakdownMin < 48);
+  t.close('Peak-hour discharge ≈ 6345', none.peakOut, 6345, 60);
+  // Fixed meter at 750: the ramp is above 750 when 800 f > 750, f > 0.9375,
+  // from 30 + 15 × 0.2375 / 0.3 = 41.875 min. The excess rises to 50 veh/h over 3.125 min:
+  //   0.5 × 50 × 3.125 / 60 = 1.302 cars; the peak hour adds 50; the fall adds 1.302 → 52.60 cars
+  //   longest wait ≈ 52.6 / 750 h = 4.21 min
+  const r = Ramp.simulate({ meter: 'fixed', rate: 750 });
+  const f = r.totals;
+  t.equal('No breakdown', f.breakdownMin, null);
+  t.close('Peak-hour discharge ≈ 7050', f.peakOut, 7050, 10);
+  t.close('Longest ramp queue', f.maxQueue, 52.60, 0.1);
+  t.close('Longest wait', f.maxWaitMin, 4.21, 0.15);
+  t.ok('Less total delay than no meter', f.totalDelay < none.totalDelay / 5);
+  t.close('No cars lost', f.arrived - f.departed - f.left, 0, 1e-6);
+});
+
+test('Ramp simulation: spillback and the queue override', (t) => {
+  // Ramp 1000 veh/h with r = 750: excess 250 veh/h fills 160 cars in 160 / 250 h = 38 min.
+  // Without the override the queue spills onto the street; with it, the meter lets more in.
+  const off = Ramp.simulate({ meter: 'fixed', rate: 750, ramp: 1000, override: false }).totals;
+  t.ok('Spills back without the override', off.spillMin > 30);
+  const on = Ramp.simulate({ meter: 'fixed', rate: 750, ramp: 1000, override: true }).totals;
+  t.equal('No spillback with the override', on.spillMin, 0);
+  t.ok('Queue held at about 90% of storage', on.maxQueue < 0.9 * 160 + 1);
+  t.ok('But the extra cars break down the merge', on.breakdownMin !== null);
+});
