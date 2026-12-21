@@ -281,4 +281,30 @@ a { color: var(--accent); }
 .group-table tr.fail td { background: #fef2f2; }
 .lane-use { margin: 8px 0 0; font-size: 0.8rem; color: var(--muted); }
 .lane-use b { color: var(--text); }
+/* ===== Stage 8: ring-and-barrier phases and left-turn arrows ===== */
+.phase-table tbody th { font-size: 1rem; }
+.phase-table tr.barrier-row th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding-top: 10px; border-bottom: 1px solid var(--border); }
+.phase-table tr.off th, .phase-table tr.off td { opacity: 0.45; }
+.sub-title { margin: 16px 0 4px; font-size: 1rem; }
+.left-table select { max-width: 100%; }
+.left-table select:disabled { color: var(--muted); background: #f3f4f6; }
+.status dd .pill { margin-right: 4px; }
+
+/* Ring-and-barrier diagram: one bar per ring, phases as blocks, barriers as lines */
+.ring-diagram { margin-bottom: 14px; }
+.ring-diagram .bar { height: 40px; position: relative; overflow: visible; border-radius: 0; gap: 0; }
+.ring-block {
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  border: 1px solid #fff; border-radius: 6px; font-size: 0.78rem; line-height: 1.15;
+  color: #1f2937; overflow: hidden; white-space: nowrap; min-width: 0;
+}
+.ring-block b { font-size: 0.86rem; }
+.ring-block.T { background: #dbeafe; }
+.ring-block.L { background: #fde68a; }
+.ring-block.now { outline: 3px solid #111827; outline-offset: -3px; }
+.barrier-line { position: absolute; top: -6px; bottom: -6px; width: 0; border-left: 3px double #111827; }
+.diagram .row-label.small span { font-size: 0.72rem; }
+@media (max-width: 480px) { .diagram .row-label.small span { display: none; } .ring-block span { display: none; } }
+.seg.flash { background: repeating-linear-gradient(135deg, var(--yellow) 0 6px, #fde68a 6px 12px); color: #854d0e; }
+.sw.flash { background: repeating-linear-gradient(135deg, var(--yellow) 0 4px, #fde68a 4px 8px); }
 @media (max-width: 420px) { .group-table .opt { display: none; } .group-table { font-size: 0.8rem; } .group-table th, .group-table td { padding: 4px 2px; } }
