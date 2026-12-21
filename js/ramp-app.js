@@ -90,12 +90,12 @@
       ['Time lost, everyone', `${fmt(a.totalDelay, 1)} h`, `${fmt(b.totalDelay, 1)} h`, a.totalDelay, b.totalDelay],
       ['… on the freeway', `${fmt(a.mainDelay, 1)} h`, `${fmt(b.mainDelay, 1)} h`, a.mainDelay, b.mainDelay],
       ['… on the ramp', `${fmt(a.rampDelay, 1)} h`, `${fmt(b.rampDelay, 1)} h`, a.rampDelay, b.rampDelay],
-      ['Merge breakdown', bd(a), bd(b), a.brokenMin, b.brokenMin],
-      ['Longest freeway queue', `${fmt(a.maxBackMi, 1)} mi`, `${fmt(b.maxBackMi, 1)} mi`, a.maxBackMi, b.maxBackMi],
-      ['Longest ramp queue', `${fmt(a.maxQueue)} of ${fmt(store)} cars`, `${fmt(b.maxQueue)} cars`, a.maxQueue, b.maxQueue],
+      ['Merge jammed', bd(a), bd(b), a.brokenMin, b.brokenMin],
+      ['Longest jam on the freeway', `${fmt(a.maxBackMi, 1)} mi`, `${fmt(b.maxBackMi, 1)} mi`, a.maxBackMi, b.maxBackMi],
+      ['Most cars waiting on the ramp', `${fmt(a.maxQueue)} of ${fmt(store)} cars`, `${fmt(b.maxQueue)} cars`, a.maxQueue, b.maxQueue],
       ['Longest ramp wait', `${fmt(a.maxWaitMin, 1)} min`, `${fmt(b.maxWaitMin, 1)} min`, a.maxWaitMin, b.maxWaitMin],
-      ['Queue spilling onto the street', `${fmt(a.spillMin)} min`, `${fmt(b.spillMin)} min`, a.spillMin, b.spillMin],
-      ['Queue override on', params.meter === 'none' ? '–' : `${fmt(a.overrideMin)} min`, '–', 0, 0],
+      ['Ramp line backed onto the street', `${fmt(a.spillMin)} min`, `${fmt(b.spillMin)} min`, a.spillMin, b.spillMin],
+      ['Override on', params.meter === 'none' ? '–' : `${fmt(a.overrideMin)} min`, '–', 0, 0],
     ];
     let html = '<thead><tr><th></th><th>Your meter</th><th>No meter</th></tr></thead><tbody>';
     for (const [label, x, y, vx, vy, higher] of rows) {
@@ -136,17 +136,18 @@
     }
     const total = p.upstream + p.rate;
     const out = p.rate < lim.min || p.rate > lim.max ? ` <span class="warn-text">A ${p.rampLanes}-lane meter can only run ${fmt(lim.min)}–${fmt(lim.max)} cars/h.</span>` : '';
-    el('meterNote').innerHTML = `Peak: mainline + meter = ${fmt(p.upstream)} + ${fmt(p.rate)} = ${fmt(total)} cars/h ${total <= d.Q ? '≤' : '>'} Q = ${fmt(d.Q)}` +
-      (total <= d.Q ? ': it fits.' : ': <b>too many, the merge will break down.</b>') + out;
+    el('meterNote').innerHTML = `In the busiest hour, ${fmt(p.upstream)} freeway cars + ${fmt(p.rate)} let on = ${fmt(total)} cars/h, and the freeway fits ${fmt(d.Q)}` +
+      (total <= d.Q ? ': it fits.' : ': <b>too many, so the merge will jam.</b>') +
+      `<span class="math-only"> (${fmt(total)} ${total <= d.Q ? '≤' : '>'} Q = ${fmt(d.Q)})</span>` + out;
   }
 
   // ---------- Charts over time (one y-axis each, shared time axis) ----------
   const CHARTS = [
     { key: 'out', title: 'Cars per hour leaving the merge', unit: 'cars/h', digits: 0,
-      refs: (r) => [{ v: r.diagram.Q, label: `capacity Q = ${fmt(r.diagram.Q)}` }, { v: r.diagram.Qdrop, label: `after breakdown ${fmt(r.diagram.Qdrop)}` }] },
+      refs: (r) => [{ v: r.diagram.Q, label: `most it can carry ${fmt(r.diagram.Q)}` }, { v: r.diagram.Qdrop, label: `once jammed ${fmt(r.diagram.Qdrop)}` }] },
     { key: 'queue', title: 'Cars waiting on the ramp', unit: 'cars', digits: 0,
-      refs: (r) => [{ v: r.store, label: `storage ${fmt(r.store)}` }] },
-    { key: 'backMi', title: 'Freeway queue length', unit: 'mi', digits: 1, refs: () => [] },
+      refs: (r) => [{ v: r.store, label: `ramp full ${fmt(r.store)}` }] },
+    { key: 'backMi', title: 'Length of the jam on the freeway', unit: 'mi', digits: 1, refs: () => [] },
   ];
 
   function niceAxis(lo, hi) {
@@ -518,7 +519,7 @@
 
     // Text under the canvas
     const rateText = view.scenario === 'mine' && p.meter !== 'none'
-      ? `meter ${fmt(row.rate)} veh/h (one car per lane every ${fmt(cycleS, 1)} s)${row.override ? ', queue override on' : ''}`
+      ? `meter lets on ${fmt(row.rate)} cars/h (one car per lane every ${fmt(cycleS, 1)} s)${row.override ? ', override on' : ''}`
       : 'no meter';
     const mergeSpeed = row.speed[run.merge];
     el('liveText').textContent = `Minute ${fmt(view.min)}: merge speed ${fmt(mergeSpeed)} mph, ${fmt(row.queue)} cars on the ramp, ${rateText}.` +

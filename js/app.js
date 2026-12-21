@@ -60,6 +60,31 @@
   const diagram = document.getElementById('diagram');
   const el = (id) => document.getElementById(id);
 
+  // ---------- Plain names (Stage 14) ----------
+  // Engineers call a movement "φ1 NB left" and a lane group "W LTR". The page
+  // shows plain names instead; the code names stay inside <span class="sym">,
+  // which only shows when "Show the math" is on.
+  const SIDE = { N: 'North', E: 'East', S: 'South', W: 'West' };
+  const GROUP_WORDS = { L: 'left-turn lane', TR: 'straight and right lanes', LTR: 'only lane' };
+  const GROUP_SHORT = { L: 'Left turn', TR: 'Straight + right', LTR: 'All (one lane)' };
+  // 1 → "South side · left turn"
+  function plainPhase(p) {
+    const ph = Signal.PHASES[p];
+    return `${SIDE[ph.approach]} side · ${ph.move === 'L' ? 'left turn' : 'straight'}`;
+  }
+  function phaseName(p) {
+    return `${plainPhase(p)}<span class="sym"> (φ${p})</span>`;
+  }
+  // "W LTR" → "West side only lane"
+  function plainGroup(code) {
+    const [a, g] = code.split(' ');
+    return `${SIDE[a] || a} side ${GROUP_WORDS[g] || g}`;
+  }
+  function groupHtml(code) {
+    return code === '–' ? code : `${plainGroup(code)}<span class="sym"> (${code})</span>`;
+  }
+  const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
   // ---------- Make the canvas sharp at any screen size ----------
   // The canvas has a size on screen (CSS pixels) and a separate number of
   // actual pixels it draws. On "retina" screens there are 2+ real pixels per
@@ -189,9 +214,9 @@
       modeSel.value = mode;
       lagSel.disabled = mode === 'permitted';
       lagSel.value = settings.leftTurns[a.id].lag ? 'lag' : 'lead';
-      if (oneLane && settings.leftTurns[a.id].mode !== 'permitted') notes.push(`${a.id} has one lane, so its left turn is permitted.`);
+      if (oneLane && settings.leftTurns[a.id].mode !== 'permitted') notes.push(`The ${SIDE[a.id].toLowerCase()} side has only one lane, so its left turns wait for a gap.`);
       const L = analysis.approaches.find((x) => x.id === a.id).left;
-      if (mode !== 'protected' && !L.sneakOK) notes.push(`${a.id}: the oncoming green runs longer, so no sneakers (avoids the “yellow trap”).`);
+      if (mode !== 'protected' && !L.sneakOK) notes.push(`${SIDE[a.id]} side: the oncoming traffic keeps its green longer here, so left-turners can't finish on the yellow (that would be a dangerous “yellow trap”).`);
     }
     el('leftNote').textContent = notes.join(' ');
     for (const tr of document.querySelectorAll('tr[data-row-phase]')) {
@@ -245,7 +270,7 @@
     const C = plan.C;
     const pct = (x) => (x / C) * 100;
 
-    let html = '<div class="ring-diagram">';
+    let html = '<div class="ring-diagram math-only">';
     for (const ring of [1, 2]) {
       html += `<div class="row"><div class="row-label">Ring ${ring}</div><div class="bar">`;
       for (const b of plan.barriers) {
@@ -282,14 +307,14 @@
     };
     for (const a of Signal.APPROACHES) {
       const mv = plan.movements[a.id];
-      html += `<div class="row"><div class="row-label small">${a.id} ●<span>${a.short} through${mv.leftMode === 'permitted' ? ' + left' : ''}</span></div><div class="bar">` +
+      html += `<div class="row"><div class="row-label small">${SIDE[a.id]}<span>straight${mv.leftMode === 'permitted' ? ' + left' : ''}</span></div><div class="bar">` +
               strip((t) => Signal.indications(plan, a.id, t).ball) + '</div></div>';
       if (mv.leftMode !== 'permitted') {
-        html += `<div class="row"><div class="row-label small">${a.id} ←<span>${a.short} left arrow</span></div><div class="bar">` +
+        html += `<div class="row"><div class="row-label small">${SIDE[a.id]}<span>left arrow</span></div><div class="bar">` +
                 strip((t) => { const x = Signal.indications(plan, a.id, t).arrow; return x === 'flash' ? 'flash' : x; }) + '</div></div>';
       }
     }
-    html += `<div class="axis"><span>0 s</span><span>C = ${fmt(C)} s</span></div>`;
+    html += `<div class="axis"><span>0 s</span><span>${fmt(C)} s<span class="sym"> = C</span></span></div>`;
     html += '<div class="cursor-track"><div class="cursor" id="cursor"></div></div>';
     diagram.innerHTML = html;
   }
@@ -318,13 +343,14 @@
 
   function renderLevelNote() {
     if (Traffic.isActuated(settings)) {
-      el('levelNote').textContent = 'Scales every volume below at once (100% = the volumes as you typed them).';
+      el('levelNote').textContent = 'Turns all the traffic below up or down at once (100% = the numbers as you typed them).';
       return;
     }
     const ev = Throughput.evaluate(settings, settings.timing);
     const pct = Math.round(100 * trafficLevel * ev.m);
-    el('levelNote').innerHTML = `Scales every volume below at once (100% = the volumes as you typed them). ` +
-      `Your timing can carry up to about <b>${pct}%</b> before ${ev.worst} is full (v/c = 1).`;
+    el('levelNote').innerHTML = `Turns all the traffic below up or down at once (100% = the numbers as you typed them). ` +
+      `Your timing can keep up until about <b>${pct}%</b>. Past that, more cars reach the ${ev.worst === '–' ? 'light' : plainGroup(ev.worst)} than its green can let through` +
+      `<span class="math-only"> (${ev.worst} reaches v/c = 1)</span>.`;
   }
 
   // ---------- Most cars per hour (Stage 10b) ----------
@@ -350,8 +376,8 @@
       o, maxC,
       options: [
         { key: 'mine', name: 'Your timing', timing: settings.timing, ev: mine },
-        { key: 'webster', name: 'Least delay (Webster)', timing: wb.finalTiming, ev: webster },
-        o.enough ? { key: 'enough', name: `Shortest cycle with v/c ≤ ${o.targetX.toFixed(2)}`, timing: o.enough.timing, ev: o.enough } : null,
+        { key: 'webster', name: 'Least waiting', timing: wb.finalTiming, ev: webster },
+        o.enough ? { key: 'enough', name: 'Shortest round that keeps up', timing: o.enough.timing, ev: o.enough } : null,
         { key: 'best', name: 'Most cars per hour', timing: o.best.timing, ev: o.best },
       ].filter(Boolean),
     };
@@ -362,12 +388,12 @@
   function renderThroughput() {
     const { o, options, maxC } = throughputResult;
     const pctOf = (m) => `${Math.round(100 * trafficLevel * m)}%`;
-    let html = `<thead><tr><th>Timing</th><th>Cycle</th><th>Busiest lane group</th><th>v/c max</th><th>Most cars/h</th>
-      <th>Traffic level it can carry</th><th>Delay · HCM (now)</th><th>LOS</th><th></th></tr></thead><tbody>`;
+    let html = `<thead><tr><th>Timing</th><th>One round</th><th>Lanes that fill up first</th><th class="math-only">v/c max</th><th>Most cars/h</th>
+      <th>Traffic level it can handle</th><th>Wait now<span class="math-only"> · HCM</span></th><th>Grade</th><th></th></tr></thead><tbody>`;
     options.forEach((x, i) => {
       const e = x.ev;
-      html += `<tr><td>${x.name}</td><td>${fmt(e.C)} s</td><td>${e.worst}</td><td>${e.Xmax.toFixed(2)}</td>
-        <td><b>${Math.round(e.throughput)}</b> veh/h</td><td>${pctOf(e.m)}</td>
+      html += `<tr><td>${x.name}</td><td>${fmt(e.C)} s</td><td>${groupHtml(e.worst)}</td><td class="math-only">${e.Xmax.toFixed(2)}</td>
+        <td><b>${Math.round(e.throughput)}</b> cars/h</td><td>${pctOf(e.m)}</td>
         <td>${Number.isFinite(e.delay) ? e.delay.toFixed(1) + ' s' : '–'}</td><td>${losBadge(e.los)}</td>
         <td>${x.key === 'mine' ? '' : `<button class="btn small" type="button" data-tp-apply="${i}">Use this</button>`}</td></tr>`;
     });
@@ -375,12 +401,12 @@
     const best = o.best;
     const wd = options[1].ev.delay;
     const tradeoff = best.delay > wd + 0.05
-      ? `The catch: at today’s traffic, its HCM delay is ${best.delay.toFixed(1)} s against ${wd.toFixed(1)} s with Webster’s cycle, because the reds are longer.`
-      : `Here it also has less delay than Webster’s cycle (${best.delay.toFixed(1)} vs ${wd.toFixed(1)} s): Webster’s formula assumes every lane group is below capacity, and at this traffic level some aren’t.`;
-    el('tpNote').innerHTML = `The volumes now total <b>${Math.round(o.V)} veh/h</b>. Up to ${fmt(maxC)} s, the most cars per hour is at
-      <b>C = ${fmt(best.C)} s</b>: ${Math.round(best.throughput)} veh/h, so it can keep up until the traffic level reaches about ${pctOf(best.m)}. ${tradeoff}` +
-      (o.enough ? '' : ` <b>No cycle up to ${fmt(maxC)} s keeps every lane group at v/c ≤ ${o.targetX.toFixed(2)}</b> at this traffic level.`) +
-      (o.Y >= 1 ? ' <b>Y ≥ 1: this traffic is more than any cycle can carry.</b>' : '');
+      ? `The catch: with today’s traffic, drivers wait about ${best.delay.toFixed(1)} s on average, against ${wd.toFixed(1)} s with the least-delay timing, because each red is longer.`
+      : `Here it also gives a shorter wait than the least-delay timing (${best.delay.toFixed(1)} vs ${wd.toFixed(1)} s), because that formula assumes every lane keeps up, and at this traffic level some don’t.`;
+    el('tpNote').innerHTML = `Right now <b>${Math.round(o.V)} cars/h</b> arrive in total. With one round of the light lasting up to ${fmt(maxC)} s, the most cars get through
+      with a <b>${fmt(best.C)} s</b> round<span class="math-only"> (C = ${fmt(best.C)} s)</span>: ${Math.round(best.throughput)} cars/h, enough until the traffic level reaches about ${pctOf(best.m)}. ${tradeoff}` +
+      (o.enough ? '' : ` <b>No timing up to ${fmt(maxC)} s keeps every lane from filling up</b> at this traffic level<span class="math-only"> (v/c ≤ ${o.targetX.toFixed(2)})</span>.`) +
+      (o.Y >= 1 ? ' <b>This is more traffic than any timing can handle.</b><span class="math-only"> (Y ≥ 1)</span>' : '');
     let all = `<thead><tr><th>Cycle</th><th>Busiest</th><th>v/c max</th><th>Most cars/h</th><th>Formula m · V</th><th>Delay · HCM</th></tr></thead><tbody>`;
     for (const r of o.rows) {
       all += `<tr><td>${fmt(r.C)} s</td><td>${r.worst}</td><td>${r.Xmax.toFixed(3)}</td><td>${Math.round(r.throughput)}</td>
@@ -405,15 +431,15 @@
     if (!throughputResult) return;
     el('tpStatus').textContent = 'Running…';
     setTimeout(() => {
-      let html = `<thead><tr><th>Timing</th><th>Cycle</th><th>Cars arriving</th><th>Cars that crossed</th><th>Still waiting at the end</th>
-        <th>Lane groups failing most cycles</th></tr></thead><tbody>`;
+      let html = `<thead><tr><th>Timing</th><th>One round</th><th>Cars arriving</th><th>Cars that crossed</th><th>Still waiting at the end</th>
+        <th>Lanes left waiting after most greens</th></tr></thead><tbody>`;
       for (const x of throughputResult.options) {
         const m = Throughput.measure(settings, x.timing, 1);
-        html += `<tr><td>${x.name}</td><td>${fmt(m.C)} s</td><td>${Math.round(m.demandVph)} veh/h</td><td><b>${m.served}</b> veh/h</td>
-          <td>${m.waiting} veh</td><td>${m.failing.length ? `<span class="worse">${m.failing.join(', ')}</span>` : '<span class="better">none</span>'}</td></tr>`;
+        html += `<tr><td>${x.name}</td><td>${fmt(m.C)} s</td><td>${Math.round(m.demandVph)} cars/h</td><td><b>${m.served}</b> cars/h</td>
+          <td>${m.waiting} cars</td><td>${m.failing.length ? `<span class="worse">${m.failing.map(groupHtml).join(', ')}</span>` : '<span class="better">none</span>'}</td></tr>`;
       }
       el('tpMeasure').innerHTML = html + '</tbody>';
-      el('tpStatus').textContent = 'A timing that keeps up crosses about as many cars as arrive and leaves a short line. One that can’t leaves a growing queue.';
+      el('tpStatus').textContent = 'A timing that keeps up lets through about as many cars as arrive and leaves a short line. One that can’t leaves a line that keeps growing.';
     }, 30);
   });
 
@@ -472,9 +498,9 @@
     const legend = '<div class="tp-legend">' + marks.map((x) =>
       `<span><i style="background:${TP_COLORS[x.key]}"></i>${x.name} (${fmt(x.ev.C)} s)</span>`).join('') + '</div>';
     el('tpCharts').innerHTML = legend +
-      panel('Most cars per hour (veh/h)', 'throughput') +
-      panel('Average delay at the current traffic, HCM (s/veh)', 'delay') +
-      '<div class="axis-text" style="text-align:center;font-size:0.8rem;color:#666">Cycle length C (s)</div>' +
+      panel('Most cars per hour', 'throughput') +
+      panel('Average wait per car with today’s traffic (s)', 'delay') +
+      '<div class="axis-text" style="text-align:center;font-size:0.8rem;color:#666">One full round of the light (s)</div>' +
       '<div class="tp-tip" hidden></div>';
     const tip = el('tpCharts').querySelector('.tp-tip');
     for (const chart of el('tpCharts').querySelectorAll('.tp-chart')) {
@@ -488,7 +514,7 @@
           line.setAttribute('x1', X(r.C)); line.setAttribute('x2', X(r.C)); line.setAttribute('visibility', 'visible');
         }
         tip.hidden = false;
-        tip.innerHTML = `C = <b>${fmt(r.C)} s</b><br>Most cars: <b>${Math.round(r.throughput)}</b> veh/h<br>Delay: <b>${r.delay.toFixed(1)}</b> s<br>Busiest: ${r.worst}`;
+        tip.innerHTML = `One round: <b>${fmt(r.C)} s</b><br>Most cars: <b>${Math.round(r.throughput)}</b> cars/h<br>Wait: <b>${r.delay.toFixed(1)}</b> s<br>Fills first: ${groupHtml(r.worst)}`;
         const host = el('tpCharts').getBoundingClientRect();
         const px = box.left - host.left + (X(r.C) / W) * box.width;
         tip.style.left = `${Math.min(Math.max(px + 10, 0), host.width - tip.offsetWidth)}px`;
@@ -541,25 +567,26 @@
     const plan = analysis.plan;
     const ped = Peds.pedTiming(settings, actEstimate ? actEstimate.timing : settings.timing, plan);
     const act = Traffic.isActuated(settings);
-    let html = `<thead><tr><th>Crosswalk</th><th>With</th><th>d</th><th>PCT</th><th>FDW</th><th>G<sub>ped</sub></th>
-      <th>${act ? 'G<sub>max</sub>' : 'Green'}</th><th>Check</th></tr></thead><tbody>`;
+    let html = `<thead><tr><th>Crosswalk</th><th>Walks with</th><th class="math-only">d</th><th class="math-only">PCT</th><th class="math-only">FDW</th>
+      <th>Green it needs<span class="sym"> G<sub>ped</sub></span></th>
+      <th>${act ? 'Longest green<span class="sym"> G<sub>max</sub></span>' : 'Green now'}</th><th>Check</th></tr></thead><tbody>`;
     for (const c of Object.values(ped)) {
       const G = act ? settings.timing[c.phase].green : c.G;
       const ok = act || G >= c.Gped - 1e-9;
-      const check = act ? (G >= c.Gped - 1e-9 ? '<span class="better">OK</span>' : '<span class="warn-text">held past G<sub>max</sub> when called</span>')
+      const check = act ? (G >= c.Gped - 1e-9 ? '<span class="better">OK</span>' : '<span class="warn-text">green runs longer when someone pushes the button</span>')
         : (ok ? '<span class="better">OK</span>' : `<span class="worse">too short by ${(c.Gped - G).toFixed(1)} s</span>`);
-      html += `<tr><td>${CW_NAME[c.id]}</td><td>φ${c.phase} ${Signal.phaseLabel(c.phase)}</td><td>${c.d} ft</td>
-        <td>${c.PCT.toFixed(1)} s</td><td>${c.FDW.toFixed(1)} s</td><td>${c.Gped.toFixed(1)} s</td><td>${fmt(G)} s</td><td>${check}</td></tr>`;
+      html += `<tr><td>${CW_NAME[c.id]}</td><td>${phaseName(c.phase)}</td><td class="math-only">${c.d} ft</td>
+        <td class="math-only">${c.PCT.toFixed(1)} s</td><td class="math-only">${c.FDW.toFixed(1)} s</td><td>${c.Gped.toFixed(1)} s</td><td>${fmt(G)} s</td><td>${check}</td></tr>`;
     }
     el('pedTimingTable').innerHTML = html + '</tbody>';
     el('pedGreensBtn').disabled = act || Object.values(ped).every((c) => c.G >= c.Gped - 1e-9);
 
     const ite = Peds.iteChange(settings);
-    let h2 = `<thead><tr><th>Phase</th><th>Speed</th><th>Y · ITE</th><th>AR · ITE</th><th>Y · yours</th><th>AR · yours</th></tr></thead><tbody>`;
+    let h2 = `<thead><tr><th>Who goes</th><th>Speed limit</th><th>Yellow · recommended</th><th>All-red · recommended</th><th>Yellow · yours</th><th>All-red · yours</th></tr></thead><tbody>`;
     for (const p of plan.order) {
       const r = ite[p], t = settings.timing[p];
       const mark = (mine, ite) => (mine < ite - 1e-9 ? `<span class="worse">${fmt(mine)} s</span>` : `${fmt(mine)} s`);
-      h2 += `<tr><td>φ${p} ${Signal.phaseLabel(p)}</td><td>${r.speed} mph</td><td>${r.Y.toFixed(1)} s</td><td>${r.AR.toFixed(1)} s</td>
+      h2 += `<tr><td>${phaseName(p)}</td><td>${r.speed} mph</td><td>${r.Y.toFixed(1)} s</td><td>${r.AR.toFixed(1)} s</td>
         <td>${mark(t.yellow, r.Y)}</td><td>${mark(t.allRed, r.AR)}</td></tr>`;
     }
     el('iteTable').innerHTML = h2 + '</tbody>';
@@ -610,13 +637,13 @@
         // Raise the green (without the barrier extension) enough that the displayed green fits G_ped.
         const extra = Math.ceil(c.Gped - c.G - 1e-9);
         settings.timing[c.phase].green += extra;
-        changed.push(`φ${c.phase} → ${fmt(settings.timing[c.phase].green)} s`);
+        changed.push(`${plainPhase(c.phase)} → ${fmt(settings.timing[c.phase].green)} s`);
       }
     }
     syncTimingInputs();
     settingsChanged();
     markSuggestionStale();
-    el('pedStatus').textContent = changed.length ? `Raised: ${changed.join(', ')}.` : 'Every green already fits the pedestrian timing.';
+    el('pedStatus').textContent = changed.length ? `Longer greens: ${changed.join(', ')}.` : 'Every green is already long enough for people to cross.';
   });
 
   let previousChange = null; // yellow / all-red before "Use ITE", for "Restore"
@@ -632,7 +659,7 @@
     settingsChanged();
     markSuggestionStale();
     el('iteRestoreBtn').hidden = false;
-    el('iteStatus').textContent = 'Applied to the timing table. Pedestrian timing and the cycle were recalculated.';
+    el('iteStatus').textContent = 'Done: the timing table now uses the recommended yellow and all-red times.';
   });
   el('iteRestoreBtn').addEventListener('click', () => {
     if (!previousChange) return;
@@ -675,21 +702,21 @@
   function renderActuatedStats() {
     const ctrl = state.sim.ctrl;
     if (!ctrl || !actEstimate) return;
-    let html = `<thead><tr><th>Phase</th><th>Greens run</th><th>Average green · sim</th><th>Expected green · formula</th>
-      <th>Gap-outs</th><th>Max-outs</th><th>Skipped</th><th>Ped calls</th></tr></thead><tbody>`;
+    let html = `<thead><tr><th>Who goes</th><th>Greens</th><th>Average green</th><th>Expected green</th>
+      <th>Ended: cars stopped coming</th><th>Ended: hit the longest green</th><th>Skipped: nobody waiting</th><th>Button pushes</th></tr></thead><tbody>`;
     for (const p of analysis.plan.order) {
       const st = ctrl.stats.phases[p];
       const ex = actEstimate.phases[p];
-      html += `<tr><td>φ${p} ${Signal.phaseLabel(p)}</td><td>${st.runs}</td>
+      html += `<tr><td>${phaseName(p)}</td><td>${st.runs}</td>
         <td>${st.runs ? (st.green / st.runs).toFixed(1) + ' s' : '–'}</td>
         <td>${analysis.plan.phases[p].green.toFixed(1)} s</td>
-        <td>${st.gapOuts}</td><td>${st.maxOuts}</td><td>${st.skips}</td><td>${Peds.crosswalkOfPhase(p) ? `${st.pedCalls}${st.pedHolds ? ` (${st.pedHolds} held past max)` : ''}` : '–'}</td></tr>`;
+        <td>${st.gapOuts}</td><td>${st.maxOuts}</td><td>${st.skips}</td><td>${Peds.crosswalkOfPhase(p) ? `${st.pedCalls}${st.pedHolds ? ` (${st.pedHolds} made the green longer)` : ''}` : '–'}</td></tr>`;
     }
     el('actStats').innerHTML = html + '</tbody>';
     const st = ctrl.stats;
     el('actCycle').textContent = st.cycles
-      ? `Average cycle: ${(st.cycleTotal / st.cycles).toFixed(1)} s measured over ${st.cycles} cycle${st.cycles === 1 ? '' : 's'}, ${actEstimate.C.toFixed(1)} s expected.`
-      : `Expected cycle: ${actEstimate.C.toFixed(1)} s. The measured average appears after the first full cycle.`;
+      ? `One full round of the light has taken ${(st.cycleTotal / st.cycles).toFixed(1)} s on average over ${st.cycles} round${st.cycles === 1 ? '' : 's'} (${actEstimate.C.toFixed(1)} s expected).`
+      : `One full round of the light should take about ${actEstimate.C.toFixed(1)} s. The measured average appears after the first round.`;
   }
 
   function renderActuatedFormulas() {
@@ -944,16 +971,16 @@
         apDelay += st.totalDelay; apServed += st.served; maxX = Math.max(maxX, r.X);
 
         let flag;
-        if (st.cycles >= 3 && st.failures === st.cycles) flag = { rank: 5, cls: 'bad', text: `${a.id} ${grp.id}: cars are left waiting after every green, so the line never clears` };
-        else if (r.X > 1) flag = { rank: 4, cls: 'bad', text: `${a.id} ${grp.id}: more cars arrive than the green can let through` };
-        else if (st.lastFailed) flag = { rank: 3, cls: 'bad', text: `${a.id} ${grp.id}: the last green ended with ${st.lastLeftOver} car${st.lastLeftOver === 1 ? '' : 's'} still waiting` };
-        else if (st.failures > 0) flag = { rank: 2, cls: 'warn', text: `${a.id} ${grp.id}: now and then a green ends with cars still waiting (${st.failures} so far)` };
+        if (st.cycles >= 3 && st.failures === st.cycles) flag = { rank: 5, cls: 'bad', text: `${capital(plainGroup(`${a.id} ${grp.id}`))}: cars are left waiting after every green, so the line never clears` };
+        else if (r.X > 1) flag = { rank: 4, cls: 'bad', text: `${capital(plainGroup(`${a.id} ${grp.id}`))}: more cars arrive than the green can let through` };
+        else if (st.lastFailed) flag = { rank: 3, cls: 'bad', text: `${capital(plainGroup(`${a.id} ${grp.id}`))}: the last green ended with ${st.lastLeftOver} car${st.lastLeftOver === 1 ? '' : 's'} still waiting` };
+        else if (st.failures > 0) flag = { rank: 2, cls: 'warn', text: `${capital(plainGroup(`${a.id} ${grp.id}`))}: now and then a green ends with cars still waiting (${st.failures} so far)` };
         else if (st.cycles > 0) flag = { rank: 1, cls: 'ok', text: 'Every green lets the whole line through' };
         else flag = { rank: 0, cls: 'warn', text: 'Waiting for the first green to finish…' };
         if (!worst || flag.rank > worst.rank) worst = flag;
 
         rows += `<tr class="${flag.cls === 'bad' ? 'fail' : ''}">
-          <td><b>${grp.id}</b></td>
+          <td><b>${GROUP_SHORT[grp.id] || grp.id}</b><span class="sym"> ${grp.id}</span></td>
           <td class="opt math-only">${fmt(r.v)} · ${r.c.toFixed(0)}</td>
           <td class="math-only">${r.X.toFixed(2)}</td>
           <td>${Number.isFinite(simDelay) ? simDelay.toFixed(1) + ' s' : '–'}</td>
@@ -983,7 +1010,7 @@
       html += `
         <article class="approach-card ${worst.cls === 'bad' ? 'failing' : ''}">
           <header>
-            <h3>${a.id} approach<span>${a.travel} · ${Lanes.layoutLabel(ap.lanes.length)} · wait ${Number.isFinite(apSim) ? apSim.toFixed(1) + ' s' : '–'}<span class="math-only"> · HCM ${Number.isFinite(an.delay) ? an.delay.toFixed(1) + ' s' : '–'}</span></span></h3>
+            <h3>${SIDE[a.id]} side<span>${ap.lanes.length} lane${ap.lanes.length === 1 ? '' : 's'}<span class="sym"> ${Lanes.layoutLabel(ap.lanes.length)}</span> · wait ${Number.isFinite(apSim) ? apSim.toFixed(1) + ' s' : '–'}<span class="math-only"> · HCM ${Number.isFinite(an.delay) ? an.delay.toFixed(1) + ' s' : '–'}</span></span></h3>
             ${losBadge(Performance.levelOfService(apSim, maxX), true)}
           </header>
           <div class="table-scroll">
@@ -1009,7 +1036,7 @@
 
     const minutes = (sim.time - sim.statsStart) / 60;
     el('perfSince').textContent =
-      `Measured over ${minutes.toFixed(1)} min of simulated time (about ${Math.floor((sim.time - sim.statsStart) / (sim.ctrl ? analysis.plan.C : C))} cycles) since your last change. Longer runs give steadier numbers.`;
+      `Counted over ${minutes.toFixed(1)} min of pretend time (about ${Math.floor((sim.time - sim.statsStart) / (sim.ctrl ? analysis.plan.C : C))} rounds of the light) since your last change. The longer it runs, the steadier the numbers.`;
   }
 
   // ---------- Stage 4: Webster's method ----------
@@ -1137,21 +1164,21 @@
   }
 
   function renderComparison(before, after, tableId, what) {
-    let html = `<thead><tr><th>Lane group</th><th>v/c (X)</th><th>Delay · HCM</th><th>LOS</th>
-      <th>Delay · sim</th><th>Cycle failures</th><th>Max queue</th></tr></thead><tbody>`;
+    let html = `<thead><tr><th>Lanes</th><th class="math-only">v/c (X)</th><th class="math-only">Delay · HCM</th><th class="math-only">LOS</th>
+      <th>Average wait</th><th>Greens that left cars waiting</th><th>Longest line</th></tr></thead><tbody>`;
     before.rows.forEach((b, i) => {
       const a = after.rows[i];
-      html += `<tr><td>${b.id}</td>
-        <td>${change(b.X, a.X, 2)}</td>
-        <td>${change(b.hcmDelay, a.hcmDelay, 1, ' s')}</td>
-        <td>${losBadge(b.hcmLos)} → ${losBadge(a.hcmLos)}</td>
+      html += `<tr><td>${groupHtml(b.id)}</td>
+        <td class="math-only">${change(b.X, a.X, 2)}</td>
+        <td class="math-only">${change(b.hcmDelay, a.hcmDelay, 1, ' s')}</td>
+        <td class="math-only">${losBadge(b.hcmLos)} → ${losBadge(a.hcmLos)}</td>
         <td>${change(b.simDelay, a.simDelay, 1, ' s')}</td>
         <td>${change(b.failPct, a.failPct, 0, '%')}</td>
-        <td>${change(b.maxQueue, a.maxQueue, 0, ' veh')}</td></tr>`;
+        <td>${change(b.maxQueue, a.maxQueue, 0, ' cars')}</td></tr>`;
     });
-    html += `<tr class="total"><td>Intersection (C ${before.C} → ${after.C} s${what === 'fixed → actuated' ? ', actuated: measured average' : ''})</td><td></td>
-      <td>${change(before.total.hcmDelay, after.total.hcmDelay, 1, ' s')}</td>
-      <td>${losBadge(before.total.hcmLos)} → ${losBadge(after.total.hcmLos)}</td>
+    html += `<tr class="total"><td>Whole intersection (one round: ${before.C} → ${after.C} s${what === 'fixed → actuated' ? ', sensors: measured average' : ''})</td><td class="math-only"></td>
+      <td class="math-only">${change(before.total.hcmDelay, after.total.hcmDelay, 1, ' s')}</td>
+      <td class="math-only">${losBadge(before.total.hcmLos)} → ${losBadge(after.total.hcmLos)}</td>
       <td>${change(before.total.simDelay, after.total.simDelay, 1, ' s')}</td><td></td><td></td></tr></tbody>`;
     el(tableId).innerHTML = html;
   }
@@ -1240,12 +1267,12 @@
 
     steps.push({
       cls: 'result',
-      title: 'Result',
+      title: 'Suggested greens',
       formula: 'X<sub>c</sub> = Y · C / (C − L)',
-      body: r.order.map((p) => { const tm = r.finalTiming[p]; return `φ${p} ${r.phase[p].label}: G = ${tm.green}, Y = ${fmt(tm.yellow)}, AR = ${fmt(tm.allRed)}`; }).join('<br>') +
-            `<br>Cycle C = <b>${r.finalCycle} s</b> <span class="note">(rounding each green can move it a little from ${r.cycle} s)</span>` +
-            `<br>X<sub>c</sub> = ${r.Y.toFixed(3)} × ${r.finalCycle} / (${r.finalCycle} − ${fmt(r.L)}) = <b>${r.Xc.toFixed(2)}</b>` +
-            '<br>The critical lane groups end up with about the same v/c.',
+      body: r.order.map((p) => { const tm = r.finalTiming[p]; return `${phaseName(p)}: green <b>${tm.green} s</b><span class="math-only"> (G = ${tm.green}, Y = ${fmt(tm.yellow)}, AR = ${fmt(tm.allRed)})</span>`; }).join('<br>') +
+            `<br>One full round of the light: <b>${r.finalCycle} s</b><span class="math-only"> = C <span class="note">(rounding each green can move it a little from ${r.cycle} s)</span></span>` +
+            `<span class="math-only"><br>X<sub>c</sub> = ${r.Y.toFixed(3)} × ${r.finalCycle} / (${r.finalCycle} − ${fmt(r.L)}) = <b>${r.Xc.toFixed(2)}</b>` +
+            '<br>The critical lane groups end up with about the same v/c.</span>',
     });
 
     el('websterSteps').innerHTML = steps.map((st) => `
@@ -1254,7 +1281,9 @@
         <p class="formula">${st.formula}</p>
         <p class="plugged">${st.body}</p>
       </li>`).join('');
-    el('websterNotes').innerHTML = r.notes.map((n) => `<p class="notes">${n}</p>`).join('');
+    el('websterNotes').innerHTML = r.notes.map((n) => `<p class="notes">${n
+      .replace(/^Y ≥ 1: demand is more than any cycle can serve\./, 'There is more traffic than any timing can handle.<span class="math-only"> (Y ≥ 1)</span>')
+      .replace(/φ(\d)/g, (_, p) => phaseName(Number(p)))}</p>`).join('');
   }
 
   function factorial(n) {

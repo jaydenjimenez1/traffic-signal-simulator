@@ -122,15 +122,15 @@
     const zp = { ...p, signals: p.signals.map((s) => ({ ...s, offset: 0 })) };
     const bw = (q, dir) => Corridor.bandwidth(q, dir).width;
     const rows = [
-      ['Green wave eastbound', bw(p, 'EB'), bw(zp, 'EB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
-      ['Green wave westbound', bw(p, 'WB'), bw(zp, 'WB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
+      ['Green wave eastbound (how wide)', bw(p, 'EB'), bw(zp, 'EB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
+      ['Green wave westbound (how wide)', bw(p, 'WB'), bw(zp, 'WB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
       ['Average wait eastbound', a.EB.delay, z.EB.delay, (v) => `${fmt(v, 1)} s/car`],
       ['Average wait westbound', a.WB.delay, z.WB.delay, (v) => `${fmt(v, 1)} s/car`],
       ['Stops per car eastbound', a.EB.stops, z.EB.stops, (v) => fmt(v, 2)],
       ['Stops per car westbound', a.WB.stops, z.WB.stops, (v) => fmt(v, 2)],
       ['Reaching a light on green, eastbound', a.EB.onGreen, z.EB.onGreen, (v) => `${fmt(100 * v)}%`, true],
       ['Reaching a light on green, westbound', a.WB.onGreen, z.WB.onGreen, (v) => `${fmt(100 * v)}%`, true],
-      ['Total time lost, both directions', totalDelay(a), totalDelay(z), (v) => `${fmt(v, 1)} veh·h`],
+      ['Total time lost, both directions', totalDelay(a), totalDelay(z), (v) => `${fmt(v, 1)} h`],
     ];
     let html = '<thead><tr><th></th><th>Your timing</th><th>All green at once</th></tr></thead><tbody>';
     for (const [label, x, y, f, higher] of rows) {

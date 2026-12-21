@@ -599,7 +599,7 @@ const Draw = (function () {
 
   // Small label showing how many vehicles are queued on an approach.
   function drawQueueLabel(ctx, x, y, n) {
-    const text = `Queue ${n}`;
+    const text = `Waiting ${n}`;
     ctx.font = '600 12px system-ui, sans-serif';
     const w = ctx.measureText(text).width + 16;
     ctx.fillStyle = n > 0 ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.85)';
@@ -616,18 +616,28 @@ const Draw = (function () {
   function drawBanner(ctx, view) {
     const names = { green: 'GREEN', yellow: 'YELLOW', allRed: 'ALL-RED' };
     const state = view;
+    // With the math hidden, plain names ("North · straight") instead of "φ2 SB through".
+    const plain = document.body.classList.contains('math-hidden');
+    const SIDE = { N: 'North', E: 'East', S: 'South', W: 'West' };
+    const phaseText = (p) => {
+      if (!plain) return `φ${p} ${Signal.phaseLabel(p)}`;
+      const ph = Signal.PHASES[p];
+      return `${SIDE[ph.approach]} · ${ph.move === 'L' ? 'left' : 'straight'}`;
+    };
+    const street = state.barrier === 1 ? 'North–south street' : 'East–west street';
 
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    roundedRect(ctx, 10, SIZE - 84, 226, 74, 10);
+    roundedRect(ctx, 10, SIZE - 84, plain ? 262 : 226, 74, 10);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 13px system-ui, sans-serif';
+    const where = plain ? street : `Barrier ${state.barrier}`;
     ctx.fillText(view.actuated
-      ? `Barrier ${state.barrier} · actuated · cycle ${state.timeInCycle.toFixed(0)} s`
-      : `Barrier ${state.barrier} · ${state.timeInCycle.toFixed(0)} of ${view.C.toFixed(0)} s`, 22, SIZE - 63);
+      ? `${where} · ${plain ? 'sensors' : 'actuated'} · ${plain ? 'round' : 'cycle'} ${state.timeInCycle.toFixed(0)} s`
+      : `${where} · ${state.timeInCycle.toFixed(0)} of ${view.C.toFixed(0)} s`, 22, SIZE - 63);
 
     state.rings.forEach((r, k) => {
       const y = SIZE - 40 + k * 22;
@@ -637,12 +647,12 @@ const Draw = (function () {
       ctx.fill();
       ctx.fillStyle = '#111827';
       ctx.font = 'bold 14px system-ui, sans-serif';
-      ctx.fillText(`φ${r.phase} ${Signal.phaseLabel(r.phase)}`, 42, y);
+      ctx.fillText(phaseText(r.phase), 42, y);
       ctx.font = '600 13px system-ui, sans-serif';
       // Fixed-time: seconds left. Actuated green: nobody knows the end yet, so
       // show how long it has been green (+12.3).
       const time = Number.isFinite(r.remaining) ? r.remaining.toFixed(1) : `+${r.elapsed.toFixed(1)}`;
-      ctx.fillText(`${names[r.interval]} ${time}`, 150, y);
+      ctx.fillText(`${names[r.interval]} ${time}`, plain ? 178 : 150, y);
     });
   }
 
