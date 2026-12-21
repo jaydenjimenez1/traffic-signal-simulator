@@ -820,3 +820,133 @@ test('Simulation: a left phase with nobody waiting is skipped', (t) => {
   t.close('φ6 after φ5', greens(6)[1].start, 41, 1e-9);
   t.ok('φ5 was skipped at least once', sim.ctrl.stats.phases[5].skips >= 1);
 });
+
+/* ===================== Pedestrians and change intervals (Stage 10) ===================== */
+
+// Three lanes north and south (north–south street 6 × 12 = 72 ft wide),
+// one lane east and west (east–west street 2 × 12 = 24 ft), no traffic.
+// Walk 7 s, walking speed 3.5 ft/s. Speeds: N–S 35 mph, E–W 30 mph.
+function stage10Settings(control = 'fixed') {
+  const s = stage8Settings({ N: { lanes: 3, L: 0, T: 0, R: 0 }, S: { lanes: 3, L: 0, T: 0, R: 0 },
+    E: { lanes: 1, L: 0, T: 0, R: 0 }, W: { lanes: 1, L: 0, T: 0, R: 0 } });
+  s.peds = { walk: 7, speed: 3.5, volume: { N: 0, E: 0, S: 0, W: 0 } };
+  s.ite = { speedNS: 35, speedEW: 30, grade: 0 };
+  if (control === 'actuated') {
+    s.control = 'actuated';
+    s.passageTime = 3;
+    for (const p of [2, 4, 6, 8]) s.timing[p].minGreen = 10;
+    for (const p of [1, 3, 5, 7]) s.timing[p].minGreen = 5;
+  }
+  return s;
+}
+
+function placePed(sim, id, arrive) {
+  const p = { id: 9000 + arrive * 10, arrive, start: null, dir: 1 };
+  sim.peds.crosswalks[id].people.push(p);
+  return p;
+}
+
+test('ITE yellow and all-red', (t) => {
+  // 35 mph: V = 35 × 1.467 = 51.345 ft/s
+  //   Y = 1 + 51.345 / (2 × 10) = 3.567 → rounded up to 3.6 s
+  //   φ2 crosses the 24 ft E–W street: W = 14 + 24 = 38 ft
+  //   AR = (38 + 20) / 51.345 = 1.130 → 1.2 s
+  // 30 mph: V = 44.01 ft/s → Y = 1 + 44.01 / 20 = 3.2005 → 3.3 s
+  //   φ4 crosses the 72 ft N–S street: W = 14 + 72 = 86 ft → AR = 106 / 44.01 = 2.409 → 2.5 s
+  // 35 mph on a 3% upgrade: Y = 1 + 51.345 / (20 + 2 × 0.03 × 32.2) = 1 + 51.345 / 21.932 = 3.341 → 3.4 s
+  const r = Peds.iteChange(stage10Settings());
+  t.close('V at 35 mph', r[2].V, 51.345, 1e-9);
+  t.close('Y raw, 35 mph', r[2].Yraw, 3.567, 0.001);
+  t.close('Y, 35 mph', r[2].Y, 3.6, 1e-9);
+  t.equal('W for φ2', r[2].W, 38);
+  t.close('AR raw, φ2', r[2].ARraw, 1.130, 0.001);
+  t.close('AR, φ2', r[2].AR, 1.2, 1e-9);
+  t.close('Y, 30 mph', r[4].Y, 3.3, 1e-9);
+  t.equal('W for φ4', r[4].W, 86);
+  t.close('AR raw, φ4', r[4].ARraw, 2.409, 0.001);
+  t.close('AR, φ4', r[4].AR, 2.5, 1e-9);
+  t.close('Left phase uses its approach (φ1 = φ2)', r[1].Y, 3.6, 1e-9);
+  t.close('Y on a 3% upgrade', Peds.yellowTime(35, 3).raw, 3.341, 0.001);
+  t.close('Rounded up', Peds.yellowTime(35, 3).Y, 3.4, 1e-9);
+  t.close('Yellow at least 3 s', Peds.yellowTime(15, 0).Y, 3, 1e-9);
+});
+
+test('Pedestrian clearance and minimum green', (t) => {
+  // North crosswalk crosses the 72 ft N–S street, served by φ4 (Y + AR = 4 + 2 = 6 s):
+  //   PCT = 72 / 3.5 = 20.571 s; buffer = max(3, 6) = 6 s
+  //   FDW = 20.571 − 6 = 14.571 s;  G_ped = 7 + 14.571 = 21.571 s ≤ G = 25 ✓
+  // West crosswalk crosses the 24 ft E–W street, served by φ2:
+  //   PCT = 24 / 3.5 = 6.857; FDW = 0.857; G_ped = 7.857 s
+  // With Y + AR = 2 + 0.5 = 2.5 s (less than 3): buffer = 3,
+  //   FDW = 20.571 − 3 = 17.571, G_ped = 7 + 17.571 + (3 − 2.5) = 25.071 s > 25 ✗
+  const s = stage10Settings();
+  const r = Peds.pedTiming(s);
+  t.equal('N crosswalk served by φ4', r.N.phase, 4);
+  t.equal('N crossing distance', r.N.d, 72);
+  t.close('PCT', r.N.PCT, 20.571, 0.001);
+  t.close('FDW', r.N.FDW, 14.571, 0.001);
+  t.close('G_ped', r.N.Gped, 21.571, 0.001);
+  t.ok('25 s green is long enough', r.N.ok);
+  t.close('W crosswalk G_ped', r.W.Gped, 7.857, 0.001);
+  s.timing[4].yellow = 2; s.timing[4].allRed = 0.5;
+  const r2 = Peds.pedTiming(s);
+  t.close('Buffer at least 3 s', r2.N.buffer, 3, 1e-9);
+  t.close('G_ped with a short change interval', r2.N.Gped, 25.071, 0.001);
+  t.ok('Now 25 s is too short', !r2.N.ok);
+});
+
+test('Expected actuated green with pedestrian calls', (t) => {
+  // v_ped = 60 ped/h, red r = 30 s: P = 1 − e^(−60 × 30 / 3600) = 1 − e^(−0.5) = 0.39347
+  // G = 14 s, G_ped = 21.571 s: G_e = 0.39347 × 21.571 + 0.60653 × 14 = 8.4876 + 8.4914 = 16.979 s
+  // If G is already longer than G_ped, pedestrians change nothing: G_e = G.
+  const r = Actuated.pedCallGreen(14, 21.571, 60, 30);
+  t.close('P(call)', r.P, 0.39347, 0.00001);
+  t.close('G_e', r.G, 16.979, 0.001);
+  t.close('Long green unchanged', Actuated.pedCallGreen(25, 21.571, 60, 30).G, 25, 1e-12);
+});
+
+test('Pedestrian delay (HCM) and LOS', (t) => {
+  // d_p = (C − g_walk)² / (2C): C = 67, Walk = 7 → 60² / 134 = 26.866 s → LOS C (20–30)
+  t.close('d_p', Peds.pedDelay(67, 7), 26.866, 0.001);
+  t.equal('LOS', Peds.pedLOS(26.866), 'C');
+  t.equal('LOS A below 10 s', Peds.pedLOS(9.9), 'A');
+  t.equal('LOS F above 60 s', Peds.pedLOS(61), 'F');
+});
+
+test('Simulation: fixed-time WALK every cycle', (t) => {
+  // C = (30 + 4 + 2) + (25 + 4 + 2) = 67 s. φ2 green starts at 0, φ4 at 36.
+  // West crosswalk (φ2): WALK 0–7. A person arriving at 3 walks at once (delay 0);
+  //   one arriving at 10 waits for the next WALK at 67 (delay 57).
+  // North crosswalk (φ4): WALK 36–43, flashing DON'T WALK 43–57.571 (14.571 s), then DON'T WALK.
+  //   A person arriving at 0 starts at 36.
+  const sim = Traffic.createSimulation(stage10Settings());
+  const a = placePed(sim, 'W', 3), b = placePed(sim, 'W', 10), c = placePed(sim, 'N', 0);
+  for (let time = 0.5; time <= 80; time += 0.5) Traffic.advance(sim, time);
+  t.close('Arrives during WALK', a.start, 3, 1e-9);
+  t.close('Arrives after WALK, waits a cycle', b.start, 67, 1e-9);
+  t.close('North crosswalk', c.start, 36, 1e-9);
+  t.equal('WALK at 40', Peds.signalAt(sim, 'N', 40), 'walk');
+  t.equal('Flashing at 50', Peds.signalAt(sim, 'N', 50), 'fdw');
+  t.equal('Steady at 58', Peds.signalAt(sim, 'N', 58), 'dw');
+  t.close('Average delay', sim.peds.crosswalks.W.stats.totalDelay / sim.peds.crosswalks.W.stats.served, 28.5, 1e-9);
+});
+
+test('Simulation: actuated pedestrian call holds the green', (t) => {
+  // No traffic: φ2/φ6 run their 10 s minimum, change 6 s → barrier 2 at 16.
+  // Someone waiting at the north crosswalk (φ4) since t = 1 → WALK at 16 (delay 15),
+  // and φ4 stays green for G_ped = 21.571 s: until 37.571 (its minimum alone would end it at 26).
+  // Someone arriving at 20 (during WALK) goes at once.
+  // Someone arriving at 24 (after WALK) waits for the next φ4: 37.571 + 6 = 43.571 (N–S),
+  //   43.571 + 10 + 6 = 59.571 → WALK at 59.571.
+  // The south crosswalk (φ8) has no call: no WALK there, φ8 rests in green until φ4 ends.
+  const sim = Traffic.createSimulation(stage10Settings('actuated'));
+  const a = placePed(sim, 'N', 1), b = placePed(sim, 'N', 20), c = placePed(sim, 'N', 24);
+  for (let time = 0.5; time <= 80; time += 0.5) Traffic.advance(sim, time);
+  const g4 = sim.ctrl.history.filter((h) => h.interval === 'green' && h.phase === 4);
+  t.close('WALK at the start of φ4', a.start, 16, 1e-9);
+  t.close('φ4 held for pedestrians', g4[0].end, 37.571, 0.001);
+  t.close('Arrives during WALK', b.start, 20, 1e-9);
+  t.close('Next WALK', c.start, 59.571, 0.001);
+  t.equal('No WALK at the south crosswalk', Peds.signalAt(sim, 'S', 17), 'dw');
+  t.equal('Pedestrian calls served by φ4', sim.ctrl.stats.phases[4].pedCalls, 2);
+});
