@@ -944,19 +944,20 @@
         apDelay += st.totalDelay; apServed += st.served; maxX = Math.max(maxX, r.X);
 
         let flag;
-        if (st.cycles >= 3 && st.failures === st.cycles) flag = { rank: 5, cls: 'bad', text: `${a.id} ${grp.id}: cycle failure every green, the queue never clears` };
-        else if (r.X > 1) flag = { rank: 4, cls: 'bad', text: `${a.id} ${grp.id}: over capacity, demand exceeds what the green can serve` };
-        else if (st.lastFailed) flag = { rank: 3, cls: 'bad', text: `${a.id} ${grp.id}: cycle failure last green, ${st.lastLeftOver} vehicle${st.lastLeftOver === 1 ? '' : 's'} left waiting` };
-        else if (st.failures > 0) flag = { rank: 2, cls: 'warn', text: `${a.id} ${grp.id}: occasional cycle failures (${st.failures} so far)` };
-        else if (st.cycles > 0) flag = { rank: 1, cls: 'ok', text: 'Every lane group clears every cycle' };
+        if (st.cycles >= 3 && st.failures === st.cycles) flag = { rank: 5, cls: 'bad', text: `${a.id} ${grp.id}: cars are left waiting after every green, so the line never clears` };
+        else if (r.X > 1) flag = { rank: 4, cls: 'bad', text: `${a.id} ${grp.id}: more cars arrive than the green can let through` };
+        else if (st.lastFailed) flag = { rank: 3, cls: 'bad', text: `${a.id} ${grp.id}: the last green ended with ${st.lastLeftOver} car${st.lastLeftOver === 1 ? '' : 's'} still waiting` };
+        else if (st.failures > 0) flag = { rank: 2, cls: 'warn', text: `${a.id} ${grp.id}: now and then a green ends with cars still waiting (${st.failures} so far)` };
+        else if (st.cycles > 0) flag = { rank: 1, cls: 'ok', text: 'Every green lets the whole line through' };
         else flag = { rank: 0, cls: 'warn', text: 'Waiting for the first green to finish…' };
         if (!worst || flag.rank > worst.rank) worst = flag;
 
         rows += `<tr class="${flag.cls === 'bad' ? 'fail' : ''}">
           <td><b>${grp.id}</b></td>
-          <td class="opt">${fmt(r.v)} · ${r.c.toFixed(0)}</td>
-          <td>${r.X.toFixed(2)}</td>
-          <td>${r.d.toFixed(1)} · ${Number.isFinite(simDelay) ? simDelay.toFixed(1) : '–'}</td>
+          <td class="opt math-only">${fmt(r.v)} · ${r.c.toFixed(0)}</td>
+          <td class="math-only">${r.X.toFixed(2)}</td>
+          <td>${Number.isFinite(simDelay) ? simDelay.toFixed(1) + ' s' : '–'}</td>
+          <td class="math-only">${r.d.toFixed(1)} s</td>
           <td>${losBadge(Performance.levelOfService(simDelay, r.X))}</td>
           <td>${queue} · ${st.maxQueue}</td>
           <td>${st.failures}/${st.cycles}</td>
@@ -982,16 +983,16 @@
       html += `
         <article class="approach-card ${worst.cls === 'bad' ? 'failing' : ''}">
           <header>
-            <h3>${a.id} approach<span>${a.travel} · ${Lanes.layoutLabel(ap.lanes.length)} · sim ${Number.isFinite(apSim) ? apSim.toFixed(1) + ' s' : '–'} · HCM ${Number.isFinite(an.delay) ? an.delay.toFixed(1) + ' s' : '–'}</span></h3>
+            <h3>${a.id} approach<span>${a.travel} · ${Lanes.layoutLabel(ap.lanes.length)} · wait ${Number.isFinite(apSim) ? apSim.toFixed(1) + ' s' : '–'}<span class="math-only"> · HCM ${Number.isFinite(an.delay) ? an.delay.toFixed(1) + ' s' : '–'}</span></span></h3>
             ${losBadge(Performance.levelOfService(apSim, maxX), true)}
           </header>
           <div class="table-scroll">
             <table class="group-table">
-              <thead><tr><th>Group</th><th class="opt">v · c<br>veh/h</th><th>v/c</th><th>Delay s<br>HCM · sim</th><th>LOS</th><th>Queue<br>now · max</th><th>Cycle<br>fails</th></tr></thead>
+              <thead><tr><th>Lanes</th><th class="opt math-only">v · c<br>veh/h</th><th class="math-only">v/c</th><th>Wait</th><th class="math-only">Wait<br>HCM</th><th>Grade</th><th>Line<br>now · max</th><th>Missed<br>greens</th></tr></thead>
               <tbody>${rows}</tbody>
             </table>
           </div>
-          <p class="lane-use">${laneUse || 'Measured lane volumes appear after about a minute of simulated time.'}</p>
+          <p class="lane-use math-only">${laneUse || 'Measured lane volumes appear after about a minute of simulated time.'}</p>
           <div class="flag ${worst.cls}">${worst.text}</div>
         </article>`;
     }
@@ -1002,8 +1003,8 @@
     el('intersectionSummary').innerHTML = `
       ${losBadge(Performance.levelOfService(simI), true)}
       <div class="label">Whole intersection<br>
-        Sim <b>${Number.isFinite(simI) ? simI.toFixed(1) + ' s' : '–'}</b> ·
-        HCM <b>${Number.isFinite(hcmI) ? hcmI.toFixed(1) + ' s' : '–'}</b> (${Performance.levelOfService(hcmI)})
+        Average wait <b>${Number.isFinite(simI) ? simI.toFixed(1) + ' s' : '–'}</b><span class="math-only"> ·
+        HCM <b>${Number.isFinite(hcmI) ? hcmI.toFixed(1) + ' s' : '–'}</b> (${Performance.levelOfService(hcmI)})</span>
       </div>`;
 
     const minutes = (sim.time - sim.statsStart) / 60;

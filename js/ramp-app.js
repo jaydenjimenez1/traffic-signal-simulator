@@ -63,8 +63,8 @@
     readInputs();
     const dc = Ramp.demandCapacityRate(params);
     document.querySelector('input[data-p="rate"]').value = Math.round(dc.rate);
-    el('dcText').textContent = `r = ${fmt(Ramp.diagram(params).Q)} − ${fmt(params.upstream)} = ${fmt(dc.raw)}` +
-      (dc.raw !== dc.rate ? ` → limited to ${fmt(dc.rate)} veh/h` : ' veh/h');
+    el('dcText').innerHTML = `The freeway fits ${fmt(Ramp.diagram(params).Q)} cars/h and already has ${fmt(params.upstream)}, ` +
+      `so ${dc.raw !== dc.rate ? `the room is ${fmt(dc.raw)}, kept within the meter's limits: <b>${fmt(dc.rate)} cars/h</b>` : `the room is <b>${fmt(dc.raw)} cars/h</b>`}.`;
     changed();
   });
 
@@ -86,10 +86,10 @@
     const bd = (t) => (t.breakdownMin === null ? 'none' : `at ${clock(t.breakdownMin)}, ${fmt(t.brokenMin)} min`);
     // [label, mine, none, value for comparing (lower is better unless `higher`), higher]
     const rows = [
-      ['Cars past the merge in the peak hour', `${fmt(a.peakOut)} veh/h`, `${fmt(b.peakOut)} veh/h`, a.peakOut, b.peakOut, true],
-      ['Total delay, everyone', `${fmt(a.totalDelay, 1)} veh·h`, `${fmt(b.totalDelay, 1)} veh·h`, a.totalDelay, b.totalDelay],
-      ['… on the freeway', `${fmt(a.mainDelay, 1)} veh·h`, `${fmt(b.mainDelay, 1)} veh·h`, a.mainDelay, b.mainDelay],
-      ['… on the ramp', `${fmt(a.rampDelay, 1)} veh·h`, `${fmt(b.rampDelay, 1)} veh·h`, a.rampDelay, b.rampDelay],
+      ['Cars past the merge in the peak hour', `${fmt(a.peakOut)} cars/h`, `${fmt(b.peakOut)} cars/h`, a.peakOut, b.peakOut, true],
+      ['Time lost, everyone', `${fmt(a.totalDelay, 1)} h`, `${fmt(b.totalDelay, 1)} h`, a.totalDelay, b.totalDelay],
+      ['… on the freeway', `${fmt(a.mainDelay, 1)} h`, `${fmt(b.mainDelay, 1)} h`, a.mainDelay, b.mainDelay],
+      ['… on the ramp', `${fmt(a.rampDelay, 1)} h`, `${fmt(b.rampDelay, 1)} h`, a.rampDelay, b.rampDelay],
       ['Merge breakdown', bd(a), bd(b), a.brokenMin, b.brokenMin],
       ['Longest freeway queue', `${fmt(a.maxBackMi, 1)} mi`, `${fmt(b.maxBackMi, 1)} mi`, a.maxBackMi, b.maxBackMi],
       ['Longest ramp queue', `${fmt(a.maxQueue)} of ${fmt(store)} cars`, `${fmt(b.maxQueue)} cars`, a.maxQueue, b.maxQueue],
@@ -111,19 +111,19 @@
   function summary(a, b) {
     const p = params;
     if (b.breakdownMin === null) {
-      return `Without a meter, the merge never breaks down: mainline + ramp at the peak is ${fmt(p.upstream + p.ramp)} veh/h, within its capacity of
-        ${fmt(Ramp.diagram(p).Q)} veh/h. A meter here only makes ramp drivers wait. Turn up the demand to see when it starts to matter.`;
+      return `Without a meter, the merge never breaks down: mainline + ramp at the peak is ${fmt(p.upstream + p.ramp)} cars/h, within its capacity of
+        ${fmt(Ramp.diagram(p).Q)} cars/h. A meter here only makes ramp drivers wait. Turn up the demand to see when it starts to matter.`;
     }
     if (p.meter === 'none') return `With no meter, the merge breaks down at ${clock(b.breakdownMin)}. Choose a meter to compare.`;
     if (a.breakdownMin === null) {
       return `<b>Your meter keeps the merge from breaking down.</b> The freeway keeps moving ${fmt(a.peakOut)} cars per hour past the merge instead of
-        ${fmt(b.peakOut)}, and total delay falls from ${fmt(b.totalDelay)} to ${fmt(a.totalDelay)} vehicle-hours. The price: ramp drivers wait up to
+        ${fmt(b.peakOut)}, and the time lost falls from ${fmt(b.totalDelay)} to ${fmt(a.totalDelay)} hours. The price: ramp drivers wait up to
         ${fmt(a.maxWaitMin, 1)} min${a.spillMin > 0 ? `, and the ramp queue spills onto the street for ${fmt(a.spillMin)} min` : ''}.`;
     }
     const why = a.overrideMin > 0
       ? 'the ramp queue reached the override level, so the meter let extra cars in to protect the street, and the merge went over capacity'
       : 'the mainline plus the metered cars were more than the merge can carry';
-    return `<b>The merge still breaks down</b> at ${clock(a.breakdownMin)} with your meter: ${why}. Total delay is ${fmt(a.totalDelay)} vehicle-hours against
+    return `<b>The merge still breaks down</b> at ${clock(a.breakdownMin)} with your meter: ${why}. Time lost is ${fmt(a.totalDelay)} hours against
       ${fmt(b.totalDelay)} with no meter.`;
   }
 
@@ -131,18 +131,18 @@
     const p = params, d = Ramp.diagram(p), lim = Ramp.rateLimits(p);
     if (p.meter === 'none') { el('meterNote').textContent = 'Every ramp car merges as soon as it arrives.'; return; }
     if (p.meter === 'responsive') {
-      el('meterNote').innerHTML = `Every 20 s: r = ${fmt(p.margin, 1)}% × ${fmt(d.Q)} − q<sub>up</sub>, between ${fmt(lim.min)} and ${fmt(lim.max)} veh/h.`;
+      el('meterNote').innerHTML = `Every 20 s: r = ${fmt(p.margin, 1)}% × ${fmt(d.Q)} − q<sub>up</sub>, between ${fmt(lim.min)} and ${fmt(lim.max)} cars/h.`;
       return;
     }
     const total = p.upstream + p.rate;
-    const out = p.rate < lim.min || p.rate > lim.max ? ` <span class="warn-text">A ${p.rampLanes}-lane meter can only run ${fmt(lim.min)}–${fmt(lim.max)} veh/h.</span>` : '';
-    el('meterNote').innerHTML = `Peak: mainline + meter = ${fmt(p.upstream)} + ${fmt(p.rate)} = ${fmt(total)} veh/h ${total <= d.Q ? '≤' : '>'} Q = ${fmt(d.Q)}` +
+    const out = p.rate < lim.min || p.rate > lim.max ? ` <span class="warn-text">A ${p.rampLanes}-lane meter can only run ${fmt(lim.min)}–${fmt(lim.max)} cars/h.</span>` : '';
+    el('meterNote').innerHTML = `Peak: mainline + meter = ${fmt(p.upstream)} + ${fmt(p.rate)} = ${fmt(total)} cars/h ${total <= d.Q ? '≤' : '>'} Q = ${fmt(d.Q)}` +
       (total <= d.Q ? ': it fits.' : ': <b>too many, the merge will break down.</b>') + out;
   }
 
   // ---------- Charts over time (one y-axis each, shared time axis) ----------
   const CHARTS = [
-    { key: 'out', title: 'Cars per hour leaving the merge', unit: 'veh/h', digits: 0,
+    { key: 'out', title: 'Cars per hour leaving the merge', unit: 'cars/h', digits: 0,
       refs: (r) => [{ v: r.diagram.Q, label: `capacity Q = ${fmt(r.diagram.Q)}` }, { v: r.diagram.Qdrop, label: `after breakdown ${fmt(r.diagram.Qdrop)}` }] },
     { key: 'queue', title: 'Cars waiting on the ramp', unit: 'cars', digits: 0,
       refs: (r) => [{ v: r.store, label: `storage ${fmt(r.store)}` }] },
@@ -216,8 +216,8 @@
         }
         tip.hidden = false;
         tip.innerHTML = `<b>${clock(a.t)}</b><br>` +
-          `<span class="dot" style="background:${COLOR.mine}"></span>Your meter: ${fmt(a.out)} veh/h · ramp ${fmt(a.queue)} cars · queue ${fmt(a.backMi, 1)} mi<br>` +
-          `<span class="dot" style="background:${COLOR.none}"></span>No meter: ${fmt(b.out)} veh/h · ramp ${fmt(b.queue)} cars · queue ${fmt(b.backMi, 1)} mi`;
+          `<span class="dot" style="background:${COLOR.mine}"></span>Your meter: ${fmt(a.out)} cars/h · ramp ${fmt(a.queue)} cars · queue ${fmt(a.backMi, 1)} mi<br>` +
+          `<span class="dot" style="background:${COLOR.none}"></span>No meter: ${fmt(b.out)} cars/h · ramp ${fmt(b.queue)} cars · queue ${fmt(b.backMi, 1)} mi`;
         const hb = host.getBoundingClientRect();
         const px = box.left - hb.left + (X(a.t) / W) * box.width;
         tip.style.left = `${Math.min(Math.max(px + 12, 0), hb.width - tip.offsetWidth - 4)}px`;

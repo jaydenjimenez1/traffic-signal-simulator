@@ -19,8 +19,8 @@
 
   // ---------- Signal table ----------
   function renderSignalTable() {
-    let html = `<thead><tr><th>Signal</th><th>From previous<span class="unit">ft</span></th><th>Green g<span class="unit">s</span></th>
-      <th>Offset θ<span class="unit">s</span></th></tr></thead><tbody>`;
+    let html = `<thead><tr><th>Light</th><th>From previous<span class="unit">ft</span></th><th>Green <span class="sym">g</span><span class="unit">s</span></th>
+      <th>Offset <span class="sym">θ</span><span class="unit">s</span></th></tr></thead><tbody>`;
     p.signals.forEach((s, i) => {
       html += `<tr><th scope="row">${i + 1}</th>
         <td>${i === 0 ? '<span class="note">west end</span>' : `<input type="number" data-sig="${i}" data-f="spacing" value="${s.spacing}" min="100" max="5000" step="50" aria-label="Signal ${i + 1} distance from signal ${i}, ft">`}</td>
@@ -54,7 +54,7 @@
     for (const input of document.querySelectorAll('input[data-sig]')) {
       const i = Number(input.dataset.sig), f = input.dataset.f;
       const name = { spacing: 'distance', green: 'green', offset: 'offset' }[f];
-      const v = check(input, `Signal ${i + 1} ${name}`);
+      const v = check(input, `Light ${i + 1} ${name}`);
       if (v !== null) p.signals[i][f] = v;
     }
     errorBox.hidden = !bad.length;
@@ -95,11 +95,11 @@
       run();
       const eb = Corridor.bandwidth(p, 'EB').width, wb = Corridor.bandwidth(p, 'WB').width;
       el('offsetStatus').textContent = {
-        EB: 'Each offset is the travel time from signal 1, so an eastbound platoon meets green after green.',
-        WB: 'Each offset makes the green come just as a westbound platoon from the east end arrives.',
-        both: 'The search tried every offset (1 s steps) for each signal in turn until the two bandwidths together stopped growing.',
-        zero: 'Every signal turns green at the same moment: nobody is coordinated.',
-      }[kind] + ` Bandwidth: ${fmt(eb, 1)} s eastbound, ${fmt(wb, 1)} s westbound.`;
+        EB: 'Each light turns green as long after light 1 as it takes to drive there, so eastbound cars hit green after green.',
+        WB: 'Each light turns green just as westbound cars from the east end get there.',
+        both: 'The page tried every offset, one light at a time, until the two green waves together were as wide as it could get them.',
+        zero: 'Every light turns green at the same moment, so nobody gets a green wave.',
+      }[kind] + ` Green wave: ${fmt(eb, 0)} s eastbound, ${fmt(wb, 0)} s westbound.`;
     });
   }
 
@@ -122,17 +122,17 @@
     const zp = { ...p, signals: p.signals.map((s) => ({ ...s, offset: 0 })) };
     const bw = (q, dir) => Corridor.bandwidth(q, dir).width;
     const rows = [
-      ['Bandwidth eastbound', bw(p, 'EB'), bw(zp, 'EB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
-      ['Bandwidth westbound', bw(p, 'WB'), bw(zp, 'WB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
-      ['Average delay eastbound', a.EB.delay, z.EB.delay, (v) => `${fmt(v, 1)} s/car`],
-      ['Average delay westbound', a.WB.delay, z.WB.delay, (v) => `${fmt(v, 1)} s/car`],
+      ['Green wave eastbound', bw(p, 'EB'), bw(zp, 'EB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
+      ['Green wave westbound', bw(p, 'WB'), bw(zp, 'WB'), (v) => `${fmt(v, 1)} s (${fmt((100 * v) / p.cycle)}%)`, true],
+      ['Average wait eastbound', a.EB.delay, z.EB.delay, (v) => `${fmt(v, 1)} s/car`],
+      ['Average wait westbound', a.WB.delay, z.WB.delay, (v) => `${fmt(v, 1)} s/car`],
       ['Stops per car eastbound', a.EB.stops, z.EB.stops, (v) => fmt(v, 2)],
       ['Stops per car westbound', a.WB.stops, z.WB.stops, (v) => fmt(v, 2)],
-      ['Arriving on green after the first signal, EB', a.EB.onGreen, z.EB.onGreen, (v) => `${fmt(100 * v)}%`, true],
-      ['Arriving on green after the first signal, WB', a.WB.onGreen, z.WB.onGreen, (v) => `${fmt(100 * v)}%`, true],
-      ['Total delay, both directions', totalDelay(a), totalDelay(z), (v) => `${fmt(v, 1)} veh·h`],
+      ['Reaching a light on green, eastbound', a.EB.onGreen, z.EB.onGreen, (v) => `${fmt(100 * v)}%`, true],
+      ['Reaching a light on green, westbound', a.WB.onGreen, z.WB.onGreen, (v) => `${fmt(100 * v)}%`, true],
+      ['Total time lost, both directions', totalDelay(a), totalDelay(z), (v) => `${fmt(v, 1)} veh·h`],
     ];
-    let html = '<thead><tr><th></th><th>Your offsets</th><th>No coordination</th></tr></thead><tbody>';
+    let html = '<thead><tr><th></th><th>Your timing</th><th>All green at once</th></tr></thead><tbody>';
     for (const [label, x, y, f, higher] of rows) {
       const tol = Math.max(0.05, Math.abs(y) * 0.02);
       const better = higher ? x > y + tol : x < y - tol;
@@ -143,13 +143,13 @@
 
     const eb = bw(p, 'EB'), wb = bw(p, 'WB');
     const tdA = totalDelay(a), tdZ = totalDelay(z);
-    let note = `With your offsets, the total delay is <b>${fmt(tdA, 1)} vehicle-hours</b> per hour against ${fmt(tdZ, 1)} with no coordination` +
+    let note = `With your timing, drivers lose <b>${fmt(tdA, 1)} hours</b> in total each hour, against ${fmt(tdZ, 1)} when every light turns green at once` +
       (tdA < tdZ ? ` (${fmt(100 * (1 - tdA / tdZ))}% less).` : '.');
-    if (eb > 0 && wb === 0) note += ' Eastbound gets a green wave, but westbound has no band at all, so westbound cars stop over and over.';
-    else if (wb > 0 && eb === 0) note += ' Westbound gets a green wave, but eastbound has no band at all.';
-    else if (eb > 0 && wb > 0) note += ' Both directions have a band: neither is perfect, but neither is left out.';
+    if (eb > 0 && wb === 0) note += ' Eastbound gets a green wave, but westbound gets none, so westbound cars stop over and over.';
+    else if (wb > 0 && eb === 0) note += ' Westbound gets a green wave, but eastbound gets none.';
+    else if (eb > 0 && wb > 0) note += ' Both directions get a green wave: neither is perfect, but neither is left out.';
     const minG = Math.min(...p.signals.map((s) => s.green));
-    if (p.signals[0].green > minG + 0.5 && eb > 0) note += ` Signal 1 lets cars go for ${fmt(p.signals[0].green)} s but some later signal only has ${fmt(minG)} s, so the tail of each platoon gets cut off and waits.`;
+    if (p.signals[0].green > minG + 0.5 && eb > 0) note += ` Light 1 stays green for ${fmt(p.signals[0].green)} s but a later light only for ${fmt(minG)} s, so the last cars in each group get caught by a red.`;
     el('resultNote').innerHTML = note;
   }
   const totalDelay = (r) => (r.EB.delay * r.EB.count + r.WB.delay * r.WB.count) / 3600;
@@ -206,7 +206,7 @@
         const x0 = Math.max(TX(T0), TX(a)), x1 = Math.min(TX(T1), TX(a + s.green));
         if (x1 > x0) g += `<rect x="${x0}" y="${y - 3.5}" width="${x1 - x0}" height="7" fill="${COLOR.green}"/>`;
       }
-      g += `<text class="axis-text" x="${padL - 6}" y="${y + 4}" text-anchor="end">Signal ${j + 1}</text>`;
+      g += `<text class="axis-text" x="${padL - 6}" y="${y + 4}" text-anchor="end">Light ${j + 1}</text>`;
       if (!narrow) g += `<text class="axis-text" x="${padL - 6}" y="${y + 16}" text-anchor="end">${fmt(x)} ft</text>`;
     });
     g += `<line class="now" id="tsNow" x1="${TX(view.t)}" x2="${TX(view.t)}" y1="${padT}" y2="${H - padB}"/>`;
@@ -333,7 +333,7 @@
     ctx.fillStyle = COLOR.text; ctx.font = '600 11px system-ui, sans-serif';
     ctx.fillText('← Westbound', 6, g.roadY - 24);
     ctx.textAlign = 'right'; ctx.fillText('Eastbound →', g.w - 6, g.roadY + g.laneH * 2 + 30); ctx.textAlign = 'left';
-    const label = view.scenario === 'mine' ? 'Your offsets' : 'No coordination';
+    const label = view.scenario === 'mine' ? 'Your timing' : 'All green at once';
     const text = `${label} · ${fmt(view.t - view.t0)} s`;
     ctx.font = '600 12px system-ui, sans-serif';
     const tw = ctx.measureText(text).width + 14;
