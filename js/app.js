@@ -94,12 +94,14 @@
     }
     input.classList.remove('invalid');
     if (!card.querySelector('input.invalid')) errorBox.hidden = true;
+    if (input.dataset.local !== undefined) return; // a page option, not a model setting
 
     // Put the value where it belongs, based on the input's data-* attributes.
     if (input.dataset.phase !== undefined) {
       settings.timing[Number(input.dataset.phase)][input.dataset.field] = value;
     } else if (input.dataset.approach !== undefined) {
       settings.demand[input.dataset.approach][input.dataset.move] = value;
+      baseDemand[input.dataset.approach][input.dataset.move] = value / trafficLevel; // keep the slider in step
       Traffic.volumeChanged(state.sim, input.dataset.approach, input.dataset.move);
     } else if (input.dataset.setting !== undefined) {
       settings[input.dataset.setting] = value;
@@ -125,6 +127,8 @@
     renderFormulas();
     renderPerformance();
     renderPedTables();
+    renderLevelNote();
+    throughputChanged();
   }
 
   function inputName(input) {
@@ -288,6 +292,238 @@
     html += `<div class="axis"><span>0 s</span><span>C = ${fmt(C)} s</span></div>`;
     html += '<div class="cursor-track"><div class="cursor" id="cursor"></div></div>';
     diagram.innerHTML = html;
+  }
+
+  // ---------- Traffic level slider (Stage 10b) ----------
+  // The volumes you typed are the 100% level. The slider multiplies all of them.
+  let trafficLevel = 1;
+  const baseDemand = JSON.parse(JSON.stringify(settings.demand));
+  const levelSlider = el('trafficLevel');
+  levelSlider.addEventListener('input', () => {
+    trafficLevel = Number(levelSlider.value) / 100;
+    el('trafficLevelOut').textContent = `${levelSlider.value}%`;
+    for (const id of Object.keys(baseDemand)) {
+      for (const m of ['L', 'T', 'R']) {
+        const v = Math.round(baseDemand[id][m] * trafficLevel);
+        settings.demand[id][m] = v;
+        const input = document.querySelector(`input[data-approach="${id}"][data-move="${m}"]`);
+        input.value = v;
+        input.classList.remove('invalid');
+        Traffic.volumeChanged(state.sim, id, m);
+      }
+    }
+    settingsChanged();
+    markSuggestionStale();
+  });
+
+  function renderLevelNote() {
+    if (Traffic.isActuated(settings)) {
+      el('levelNote').textContent = 'Scales every volume below at once (100% = the volumes as you typed them).';
+      return;
+    }
+    const ev = Throughput.evaluate(settings, settings.timing);
+    const pct = Math.round(100 * trafficLevel * ev.m);
+    el('levelNote').innerHTML = `Scales every volume below at once (100% = the volumes as you typed them). ` +
+      `Your timing can carry up to about <b>${pct}%</b> before ${ev.worst} is full (v/c = 1).`;
+  }
+
+  // ---------- Most cars per hour (Stage 10b) ----------
+  let throughputResult = null;
+
+  el('throughputBtn').addEventListener('click', () => { runThroughput(); });
+
+  // Re-run when an input changes, if the results are showing (it's quick).
+  function throughputChanged() {
+    el('tpMeasure').innerHTML = '';
+    el('tpStatus').textContent = '';
+    if (throughputResult && !Traffic.isActuated(settings)) runThroughput();
+  }
+
+  function runThroughput() {
+    const maxC = Number(el('maxCycle').value) || 150;
+    const o = Throughput.optimize(settings, maxC);
+    if (!o) return;
+    const mine = Throughput.evaluate(settings, settings.timing);
+    const wb = Webster.suggest(settings, { maxCycle: maxC });
+    const webster = Throughput.evaluate(settings, wb.finalTiming);
+    throughputResult = {
+      o, maxC,
+      options: [
+        { key: 'mine', name: 'Your timing', timing: settings.timing, ev: mine },
+        { key: 'webster', name: 'Least delay (Webster)', timing: wb.finalTiming, ev: webster },
+        o.enough ? { key: 'enough', name: `Shortest cycle with v/c ≤ ${o.targetX.toFixed(2)}`, timing: o.enough.timing, ev: o.enough } : null,
+        { key: 'best', name: 'Most cars per hour', timing: o.best.timing, ev: o.best },
+      ].filter(Boolean),
+    };
+    el('throughputOutput').hidden = false; // show first, so the charts can measure their width
+    renderThroughput();
+  }
+
+  function renderThroughput() {
+    const { o, options, maxC } = throughputResult;
+    const pctOf = (m) => `${Math.round(100 * trafficLevel * m)}%`;
+    let html = `<thead><tr><th>Timing</th><th>Cycle</th><th>Busiest lane group</th><th>v/c max</th><th>Most cars/h</th>
+      <th>Traffic level it can carry</th><th>Delay · HCM (now)</th><th>LOS</th><th></th></tr></thead><tbody>`;
+    options.forEach((x, i) => {
+      const e = x.ev;
+      html += `<tr><td>${x.name}</td><td>${fmt(e.C)} s</td><td>${e.worst}</td><td>${e.Xmax.toFixed(2)}</td>
+        <td><b>${Math.round(e.throughput)}</b> veh/h</td><td>${pctOf(e.m)}</td>
+        <td>${Number.isFinite(e.delay) ? e.delay.toFixed(1) + ' s' : '–'}</td><td>${losBadge(e.los)}</td>
+        <td>${x.key === 'mine' ? '' : `<button class="btn small" type="button" data-tp-apply="${i}">Use this</button>`}</td></tr>`;
+    });
+    el('tpTable').innerHTML = html + '</tbody>';
+    const best = o.best;
+    const wd = options[1].ev.delay;
+    const tradeoff = best.delay > wd + 0.05
+      ? `The catch: at today’s traffic, its HCM delay is ${best.delay.toFixed(1)} s against ${wd.toFixed(1)} s with Webster’s cycle, because the reds are longer.`
+      : `Here it also has less delay than Webster’s cycle (${best.delay.toFixed(1)} vs ${wd.toFixed(1)} s): Webster’s formula assumes every lane group is below capacity, and at this traffic level some aren’t.`;
+    el('tpNote').innerHTML = `The volumes now total <b>${Math.round(o.V)} veh/h</b>. Up to ${fmt(maxC)} s, the most cars per hour is at
+      <b>C = ${fmt(best.C)} s</b>: ${Math.round(best.throughput)} veh/h, so it can keep up until the traffic level reaches about ${pctOf(best.m)}. ${tradeoff}` +
+      (o.enough ? '' : ` <b>No cycle up to ${fmt(maxC)} s keeps every lane group at v/c ≤ ${o.targetX.toFixed(2)}</b> at this traffic level.`) +
+      (o.Y >= 1 ? ' <b>Y ≥ 1: this traffic is more than any cycle can carry.</b>' : '');
+    let all = `<thead><tr><th>Cycle</th><th>Busiest</th><th>v/c max</th><th>Most cars/h</th><th>Formula m · V</th><th>Delay · HCM</th></tr></thead><tbody>`;
+    for (const r of o.rows) {
+      all += `<tr><td>${fmt(r.C)} s</td><td>${r.worst}</td><td>${r.Xmax.toFixed(3)}</td><td>${Math.round(r.throughput)}</td>
+        <td>${Math.round(r.formulaM * r.V)}</td><td>${Number.isFinite(r.delay) ? r.delay.toFixed(1) + ' s' : '–'}</td></tr>`;
+    }
+    el('tpAll').innerHTML = all + '</tbody>';
+    renderThroughputCharts();
+    renderThroughputFormulas();
+  }
+
+  el('tpTable').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-tp-apply]');
+    if (!btn || !throughputResult) return;
+    const x = throughputResult.options[Number(btn.dataset.tpApply)];
+    const name = x.name;
+    setGreens(greensOf(x.timing)); // runs settingsChanged → re-runs this card
+    markSuggestionStale();
+    el('tpStatus').textContent = `Applied “${name}”. The live simulation is now running it, and its stats have restarted.`;
+  });
+
+  el('tpMeasureBtn').addEventListener('click', () => {
+    if (!throughputResult) return;
+    el('tpStatus').textContent = 'Running…';
+    setTimeout(() => {
+      let html = `<thead><tr><th>Timing</th><th>Cycle</th><th>Cars arriving</th><th>Cars that crossed</th><th>Still waiting at the end</th>
+        <th>Lane groups failing most cycles</th></tr></thead><tbody>`;
+      for (const x of throughputResult.options) {
+        const m = Throughput.measure(settings, x.timing, 1);
+        html += `<tr><td>${x.name}</td><td>${fmt(m.C)} s</td><td>${Math.round(m.demandVph)} veh/h</td><td><b>${m.served}</b> veh/h</td>
+          <td>${m.waiting} veh</td><td>${m.failing.length ? `<span class="worse">${m.failing.join(', ')}</span>` : '<span class="better">none</span>'}</td></tr>`;
+      }
+      el('tpMeasure').innerHTML = html + '</tbody>';
+      el('tpStatus').textContent = 'A timing that keeps up crosses about as many cars as arrive and leaves a short line. One that can’t leaves a growing queue.';
+    }, 30);
+  });
+
+  /*
+   * Two small charts over the same cycle-length axis: the most cars per hour
+   * (top) and the HCM delay at today's traffic (bottom). One y-axis each.
+   * Hover or touch to read the values at any cycle.
+   */
+  // Dot colors for the marked timings (blue, orange, aqua: a color-blind-safe order; gray for yours)
+  const TP_COLORS = { best: '#257de0', webster: '#f47230', enough: '#00b894', mine: '#666666' };
+
+  function renderThroughputCharts() {
+    const { o, options } = throughputResult;
+    const rows = o.rows.filter((r) => Number.isFinite(r.throughput) && Number.isFinite(r.delay));
+    if (rows.length < 2) { el('tpCharts').innerHTML = ''; return; }
+    // Draw at the chart's real width so the text stays readable on a phone.
+    const W = Math.round(Math.max(300, Math.min(720, el('tpCharts').clientWidth || 640)));
+    const H = W < 480 ? 170 : 150, padL = 46, padR = 12, padT = 18, padB = 24;
+    const xs = rows.map((r) => r.C);
+    const xMin = Math.min(...xs), xMax = Math.max(...xs);
+    const X = (c) => padL + ((c - xMin) / (xMax - xMin)) * (W - padL - padR);
+    const marks = options.filter((x) => x.key !== 'mine' || (x.ev.C >= xMin && x.ev.C <= xMax));
+    const nice = (lo, hi) => {
+      const span = hi - lo || 1, step = Math.pow(10, Math.floor(Math.log10(span / 4)));
+      const s = [1, 2, 5, 10].map((k) => k * step).find((k) => span / k <= 5);
+      return { lo: Math.floor(lo / s) * s, hi: Math.ceil(hi / s) * s, step: s };
+    };
+    const panel = (title, key, unit, digits) => {
+      // The axis covers the line and every marked timing, so no dot is cut off.
+      const vals = rows.map((r) => r[key]).concat(marks.map((x) => (key === 'throughput' ? x.ev.throughput : x.ev.delay)).filter(Number.isFinite));
+      const ax = nice(Math.min(...vals), Math.max(...vals));
+      const Y = (v) => padT + (1 - (v - ax.lo) / (ax.hi - ax.lo)) * (H - padT - padB);
+      let g = '';
+      for (let v = ax.lo; v <= ax.hi + 1e-9; v += ax.step) {
+        g += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}"/>` +
+             `<text class="axis-text" x="${padL - 6}" y="${Y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
+      }
+      const xStep = (xMax - xMin) > 100 ? 20 : 10;
+      for (let c = Math.ceil(xMin / xStep) * xStep; c <= xMax; c += xStep) {
+        g += `<text class="axis-text" x="${X(c)}" y="${H - 6}" text-anchor="middle">${c}</text>`;
+      }
+      const path = rows.map((r, i) => `${i ? 'L' : 'M'}${X(r.C).toFixed(1)},${Y(r[key]).toFixed(1)}`).join('');
+      let m = '';
+      for (const x of marks) {
+        const v = key === 'throughput' ? x.ev.throughput : x.ev.delay;
+        if (!Number.isFinite(v)) continue;
+        m += `<circle class="marker" cx="${X(x.ev.C)}" cy="${Y(v)}" r="5" fill="${TP_COLORS[x.key]}"/>`;
+      }
+      return `<div class="tp-chart" data-key="${key}"><h4>${title}</h4>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title} against cycle length">${g}
+          <path class="line" d="${path}"/>${m}
+          <line class="crosshair" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>
+          <rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/>
+        </svg></div>`;
+    };
+    const legend = '<div class="tp-legend">' + marks.map((x) =>
+      `<span><i style="background:${TP_COLORS[x.key]}"></i>${x.name} (${fmt(x.ev.C)} s)</span>`).join('') + '</div>';
+    el('tpCharts').innerHTML = legend +
+      panel('Most cars per hour (veh/h)', 'throughput') +
+      panel('Average delay at the current traffic, HCM (s/veh)', 'delay') +
+      '<div class="axis-text" style="text-align:center;font-size:0.8rem;color:#666">Cycle length C (s)</div>' +
+      '<div class="tp-tip" hidden></div>';
+    const tip = el('tpCharts').querySelector('.tp-tip');
+    for (const chart of el('tpCharts').querySelectorAll('.tp-chart')) {
+      const svg = chart.querySelector('svg');
+      const move = (event) => {
+        const box = svg.getBoundingClientRect();
+        const vx = ((event.clientX - box.left) / box.width) * W;
+        let r = rows[0];
+        for (const q of rows) if (Math.abs(X(q.C) - vx) < Math.abs(X(r.C) - vx)) r = q;
+        for (const line of el('tpCharts').querySelectorAll('.crosshair')) {
+          line.setAttribute('x1', X(r.C)); line.setAttribute('x2', X(r.C)); line.setAttribute('visibility', 'visible');
+        }
+        tip.hidden = false;
+        tip.innerHTML = `C = <b>${fmt(r.C)} s</b><br>Most cars: <b>${Math.round(r.throughput)}</b> veh/h<br>Delay: <b>${r.delay.toFixed(1)}</b> s<br>Busiest: ${r.worst}`;
+        const host = el('tpCharts').getBoundingClientRect();
+        const px = box.left - host.left + (X(r.C) / W) * box.width;
+        tip.style.left = `${Math.min(Math.max(px + 10, 0), host.width - tip.offsetWidth)}px`;
+        tip.style.top = `${box.top - host.top + 10}px`;
+      };
+      const leave = () => {
+        tip.hidden = true;
+        for (const line of el('tpCharts').querySelectorAll('.crosshair')) line.setAttribute('visibility', 'hidden');
+      };
+      svg.addEventListener('pointermove', move);
+      svg.addEventListener('pointerdown', move);
+      svg.addEventListener('pointerleave', leave);
+    }
+  }
+
+  function renderThroughputFormulas() {
+    if (!throughputResult) {
+      el('fXc').textContent = 'Click “Find the most cars per hour” to fill these in.';
+      el('fM').textContent = '';
+      el('fCx').textContent = '';
+      return;
+    }
+    const { o } = throughputResult;
+    const Y = o.Y, L = o.L, V = o.V, C = o.best.C;
+    const Xc = (Y * C) / (C - L);
+    const m = Throughput.capacityMultiplier(Y, L, C);
+    el('fXc').innerHTML = `Y = ${Y.toFixed(3)}, L = ${fmt(L)} s. At C = ${fmt(C)} s: X<sub>c</sub> = ${Y.toFixed(3)} × ${fmt(C)} / (${fmt(C)} − ${fmt(L)}) = <b>${Xc.toFixed(3)}</b>`;
+    el('fM').innerHTML = `m = (1 − ${fmt(L)} / ${fmt(C)}) / ${Y.toFixed(3)} = <b>${m.toFixed(3)}</b> → V<sub>max</sub> = ${m.toFixed(3)} × ${Math.round(V)} = <b>${Math.round(m * V)} veh/h</b>` +
+      `<br>Busiest lane group's real v/c at that timing: ${o.best.Xmax.toFixed(3)} → 1 / ${o.best.Xmax.toFixed(3)} × ${Math.round(V)} = <b>${Math.round(o.best.throughput)} veh/h</b>` +
+      (Y < 1 ? `<br>Upper limit, any cycle: 1 / ${Y.toFixed(3)} = <b>${Throughput.maxMultiplier(Y).toFixed(3)}</b> → ${Math.round(V / Y)} veh/h` : '');
+    const cx = Throughput.cycleForX(Y, L, o.targetX);
+    el('fCx').innerHTML = Number.isFinite(cx)
+      ? `X = ${o.targetX.toFixed(2)}: C = ${fmt(L)} × ${o.targetX.toFixed(2)} / (${o.targetX.toFixed(2)} − ${Y.toFixed(3)}) = <b>${cx.toFixed(1)} s</b>` +
+        (o.enough ? ` (with whole-second greens, pedestrian minimums and real lane groups, the shortest that works here is ${fmt(o.enough.C)} s)` : '')
+      : `Y = ${Y.toFixed(3)} ≥ ${o.targetX.toFixed(2)}: no cycle length keeps v/c that low.`;
   }
 
   // ---------- Pedestrians and change intervals (Stage 10) ----------
@@ -1084,5 +1320,7 @@
   renderFormulas();
   renderPerformance();
   renderPedTables();
+  renderLevelNote();
+  renderThroughputFormulas();
   requestAnimationFrame(frame);
 })();
