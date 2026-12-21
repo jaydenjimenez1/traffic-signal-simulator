@@ -191,7 +191,8 @@ const Traffic = (function () {
           id: g.id,
           moves: g.moves,
           lanes: g.lanes,
-          window: null,      // the next service span to check for cycle failure
+          window: null,      // fixed-time: the next service span to check for cycle failure
+          spans: [],         // actuated: finished service spans still to check
           stats: emptyStats(),
         })),
         streams: {},
@@ -210,7 +211,36 @@ const Traffic = (function () {
       ap.opposite = sim.approaches.find((o) => o.approach.id === Lanes.OPPOSITE[ap.approach.id]);
       for (const g of ap.groups) g.window = spanAfter(groupSpan(sim, ap, g), sim.plan.C, 0);
     }
+    // Stage 9: an actuated controller decides the greens as the traffic comes.
+    if (isActuated(settings)) sim.ctrl = Actuated.createController(sim);
     return sim;
+  }
+
+  function isActuated(settings) {
+    return settings.control === 'actuated';
+  }
+
+  /*
+   * Effective-green windows of an approach's through ('T') or left ('L')
+   * movement that haven't ended by `time`, in order.
+   * Fixed-time: worked out from the repeating timing plan.
+   * Actuated: the windows the controller has opened so far. The current
+   * green's close is Infinity until the controller ends it.
+   */
+  function windowsFor(sim, ap, kind, time) {
+    if (sim.ctrl) return sim.ctrl.windows[ap.approach.id][kind].filter((w) => w.end > time);
+    return windowsAfter(sim.plan.movements[ap.approach.id][kind], sim.plan.C, time);
+  }
+
+  // The earliest moment at or after `time` inside one of `windows`, and which window.
+  function firstOpen(windows, time) {
+    let best = { time: Infinity, w: null };
+    for (const w of windows) {
+      if (w.close <= time) continue;
+      const t = Math.max(time, w.open);
+      if (t < w.close && t < best.time) best = { time: t, w };
+    }
+    return best;
   }
 
   // Call when a movement's volume changes. Poisson arrivals are "memoryless",
@@ -235,6 +265,7 @@ const Traffic = (function () {
         g.window = spanAfter(groupSpan(sim, ap, g), sim.plan.C, sim.time);
       }
     }
+    if (sim.ctrl) sim.ctrl.resetStats();
   }
 
   // Windows a lane group is served in: left-turn windows for the left lane,
@@ -276,7 +307,7 @@ const Traffic = (function () {
   // vehicle ahead, and inside an effective green.
   function straightCandidate(sim, ap, lane, v) {
     const earliest = Math.max(v.arrive, lane.lastDeparture + headwayFor(v.move, sim.settings));
-    return { time: nextDischargeTime(sim.plan.movements[ap.approach.id].T, sim.plan.C, earliest) };
+    return firstOpen(windowsFor(sim, ap, 'T', earliest), earliest);
   }
 
   // The next moment an oncoming through/right vehicle will cross.
@@ -304,8 +335,7 @@ const Traffic = (function () {
    */
   function leftCandidate(sim, ap, lane, v) {
     const s = sim.settings;
-    const wins = windowsAfter(sim.plan.movements[ap.approach.id].L, sim.plan.C,
-      Math.max(v.arrive, lane.lastDeparture));
+    const wins = windowsFor(sim, ap, 'L', Math.max(v.arrive, lane.lastDeparture));
     let best = { time: Infinity };
     const better = (c) => { if (c.time < best.time) best = c; };
     for (const w of wins) {
@@ -313,7 +343,7 @@ const Traffic = (function () {
         // Green arrow: no need to yield. Follows the car ahead by E_LP · h.
         const earliest = Math.max(v.arrive, lane.lastDeparture + headwayFor('L', s, true));
         const tau = Math.max(earliest, w.open);
-        if (tau < w.close) better({ time: tau });
+        if (tau < w.close) better({ time: tau, w });
         continue;
       }
       // Permitted: wait for a gap of t_c before the next oncoming vehicle.
@@ -324,7 +354,7 @@ const Traffic = (function () {
         // must wait for the next cycle is far away and doesn't block the turn.
         const m = nextConflict(sim, ap.opposite);
         if (m < tau + Lanes.CRITICAL_GAP) better({ time: Math.max(m, tau) + EPS, provisional: true });
-        else better({ time: tau });
+        else better({ time: tau, w });
         continue;
       }
       // End of the permitted green: a left-turner that was already waiting may
@@ -333,17 +363,20 @@ const Traffic = (function () {
       // going (a lagging left on the other side), sneaking would turn across
       // moving traffic. Engineers call that the "yellow trap".
       const sneaksUsed = lane.sneakWindow === w.open ? lane.sneaked : 0;
-      if (sneakAllowed(sim, ap) && v.arrive < w.close && sneaksUsed < Lanes.SNEAKERS && tau < w.end) {
-        better({ time: tau, sneak: w.open });
+      if (sneakAllowed(sim, ap, w) && v.arrive < w.close && sneaksUsed < Lanes.SNEAKERS && tau < w.end) {
+        better({ time: tau, sneak: w.open, w });
       }
     }
     return best;
   }
 
-  // Sneakers need the oncoming through green to end no later than this one.
-  function sneakAllowed(sim, ap) {
-    const mv = sim.plan.movements;
-    return mv[ap.opposite.approach.id].T[0].close <= mv[ap.approach.id].T[0].close + EPS;
+  // Sneakers need the oncoming through green to end no later than this one:
+  // no oncoming window may still be open after ours closes.
+  function sneakAllowed(sim, ap, w) {
+    for (const o of windowsFor(sim, ap.opposite, 'T', w.open - EPS)) {
+      if (o.open < w.close + EPS && o.close > w.close + EPS) return false;
+    }
+    return true;
   }
 
   function candidateFor(sim, ap, lane, v) {
@@ -405,6 +438,8 @@ const Traffic = (function () {
     //    (in any lane) that can cross soonest; if that's before newTime, it goes.
     //    Doing it in time order matters for left-turners, which react to
     //    oncoming vehicles in other lanes.
+    //    With actuated control, the controller's own events (a green ending,
+    //    the next phase starting) are mixed into the same time order.
     while (true) {
       let best = null;
       for (const ap of sim.approaches) {
@@ -414,6 +449,10 @@ const Traffic = (function () {
           const c = candidateFor(sim, ap, lane, v);
           if (best === null || c.time < best.c.time) best = { c, ap, lane, v };
         }
+      }
+      if (sim.ctrl) {
+        const evt = sim.ctrl.nextEventTime();
+        if (evt <= newTime && (!best || best.c.time >= evt)) { sim.ctrl.step(evt); continue; }
       }
       if (!best || best.c.time > newTime || best.c.provisional) break;
       const { c, ap, lane, v } = best;
@@ -428,20 +467,30 @@ const Traffic = (function () {
       const st = lane.group.stats;
       st.served++;
       st.totalDelay += c.time - v.arrive; // delay = time spent waiting
+      // Actuated: crossing the stop-line detector during a green extends it.
+      // A left in a permitted window only counts when the left has no phase of its own.
+      if (sim.ctrl && c.w && c.w.close === Infinity) {
+        if (c.w.protected || v.move !== 'L' || Signal.leftMode(s, ap.approach.id) === 'permitted') sim.ctrl.actuate(c.w.phase, c.time);
+      }
     }
 
     // 3) Check every phase that ended by now for cycle failure, per lane group.
     for (const ap of sim.approaches) {
       for (const g of ap.groups) {
-        while (g.window.end <= newTime) {
-          checkGreenWindow(ap, g, g.window);
-          g.window = spanAfter(groupSpan(sim, ap, g), sim.plan.C, g.window.close);
+        if (sim.ctrl) {
+          while (g.spans.length && g.spans[0].end <= newTime) checkGreenWindow(ap, g, g.spans.shift());
+        } else {
+          while (g.window.end <= newTime) {
+            checkGreenWindow(ap, g, g.window);
+            g.window = spanAfter(groupSpan(sim, ap, g), sim.plan.C, g.window.close);
+          }
         }
       }
       // 4) Forget vehicles that left a while ago (they've driven off screen),
       //    but keep any that the next cycle-failure check still needs.
       for (const lane of ap.lanes) {
-        const open = lane.group.window.open;
+        const open = sim.ctrl ? Math.min(lane.group.spans.length ? lane.group.spans[0].open : Infinity, sim.ctrl.barrierStart - 200)
+          : lane.group.window.open;
         lane.vehicles = lane.vehicles.filter((v) =>
           v.depart === null || v.depart >= open || newTime - v.depart < 30);
       }
@@ -462,10 +511,27 @@ const Traffic = (function () {
     return ap.lanes.reduce((n, lane) => n + laneQueue(lane, time), 0);
   }
 
+  /*
+   * signalView(sim, t): what the signal is showing, for the drawing and the
+   * status box, whichever kind of control is running.
+   */
+  function signalView(sim, t) {
+    if (sim.ctrl) return sim.ctrl.view(t);
+    const plan = sim.plan;
+    const st = Signal.stateAt(plan, t);
+    const indications = {};
+    for (const a of Signal.APPROACHES) indications[a.id] = Signal.indications(plan, a.id, t);
+    return {
+      actuated: false, barrier: st.barrier, timeInCycle: st.timeInCycle, C: plan.C,
+      rings: st.rings.map((r) => ({ ...r, elapsed: NaN })), indications,
+    };
+  }
+
   return {
     makeRandom, arrivalRatePerSecond, randomGap, saturationHeadway, yellowUsed,
     effectiveGreen, nextDischargeTime, windowsAfter, serviceSpan, spanAfter, headwayFor, lookaheadFor,
     createSimulation, volumeChanged, resetStats, advance, laneQueue, groupQueue, queueLength,
+    isActuated, windowsFor, firstOpen, signalView,
   };
 })();
 

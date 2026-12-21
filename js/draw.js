@@ -525,9 +525,10 @@ const Draw = (function () {
   }
 
   // Text box in the bottom-left corner: what each ring of the controller is doing.
-  function drawBanner(ctx, plan, time) {
+  // view comes from Traffic.signalView (fixed-time or actuated).
+  function drawBanner(ctx, view) {
     const names = { green: 'GREEN', yellow: 'YELLOW', allRed: 'ALL-RED' };
-    const state = Signal.stateAt(plan, time);
+    const state = view;
 
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
     roundedRect(ctx, 10, SIZE - 84, 226, 74, 10);
@@ -537,7 +538,9 @@ const Draw = (function () {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#4b5563';
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(`Barrier ${state.barrier} · ${state.timeInCycle.toFixed(0)} of ${plan.C.toFixed(0)} s`, 22, SIZE - 63);
+    ctx.fillText(view.actuated
+      ? `Barrier ${state.barrier} · actuated · cycle ${state.timeInCycle.toFixed(0)} s`
+      : `Barrier ${state.barrier} · ${state.timeInCycle.toFixed(0)} of ${view.C.toFixed(0)} s`, 22, SIZE - 63);
 
     state.rings.forEach((r, k) => {
       const y = SIZE - 40 + k * 22;
@@ -549,12 +552,15 @@ const Draw = (function () {
       ctx.font = 'bold 14px system-ui, sans-serif';
       ctx.fillText(`φ${r.phase} ${Signal.phaseLabel(r.phase)}`, 42, y);
       ctx.font = '600 13px system-ui, sans-serif';
-      ctx.fillText(`${names[r.interval]} ${r.remaining.toFixed(1)}`, 150, y);
+      // Fixed-time: seconds left. Actuated green: nobody knows the end yet, so
+      // show how long it has been green (+12.3).
+      const time = Number.isFinite(r.remaining) ? r.remaining.toFixed(1) : `+${r.elapsed.toFixed(1)}`;
+      ctx.fillText(`${names[r.interval]} ${time}`, 150, y);
     });
   }
 
   // ---------- Draw one complete frame ----------
-  function render(ctx, scale, plan, sim) {
+  function render(ctx, scale, view, sim) {
     const geo = geometry(sim);
     const time = sim.time;
     const blinkOn = Math.floor(time * 2) % 2 === 0; // flashing arrow: on for 0.5 s, off for 0.5 s
@@ -564,7 +570,7 @@ const Draw = (function () {
     const ind = {};
     for (const ap of sim.approaches) {
       const id = ap.approach.id;
-      ind[id] = Signal.indications(plan, id, time);
+      ind[id] = view.indications[id];
       inRotatedFrame(ctx, ANGLE[id], () => drawLeg(ctx, geo.legs[id], ap.lanes, ind[id], blinkOn));
     }
 
@@ -591,7 +597,7 @@ const Draw = (function () {
       drawQueueLabel(ctx, label.x, label.y, Traffic.queueLength(ap, sim.time));
     }
 
-    drawBanner(ctx, plan, time);
+    drawBanner(ctx, view);
   }
 
   return { SIZE, TRAVEL_TIME, render, updateVehicles, clearVehicles };

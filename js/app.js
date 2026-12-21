@@ -8,11 +8,15 @@
     // NEMA phase times (Stage 8). Left-turn phases 1, 3, 5, 7 only run when
     // that left turn is protected; see signal.js for the ring-and-barrier layout.
     timing: {
-      1: { green: 8, yellow: 3, allRed: 1 },  2: { green: 30, yellow: 4, allRed: 2 },
-      3: { green: 8, yellow: 3, allRed: 1 },  4: { green: 25, yellow: 4, allRed: 2 },
-      5: { green: 8, yellow: 3, allRed: 1 },  6: { green: 30, yellow: 4, allRed: 2 },
-      7: { green: 8, yellow: 3, allRed: 1 },  8: { green: 25, yellow: 4, allRed: 2 },
+      // green = fixed-time green, or the MAXIMUM green when actuated (Stage 9)
+      // minGreen = minimum green, used only by actuated control
+      1: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  2: { green: 30, minGreen: 10, yellow: 4, allRed: 2 },
+      3: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  4: { green: 25, minGreen: 10, yellow: 4, allRed: 2 },
+      5: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  6: { green: 30, minGreen: 10, yellow: 4, allRed: 2 },
+      7: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  8: { green: 25, minGreen: 10, yellow: 4, allRed: 2 },
     },
+    control: 'fixed',   // 'fixed' or 'actuated' (Stage 9)
+    passageTime: 3,     // PT, s (actuated)
     // How each approach's left turn is controlled: 'permitted', 'protected'
     // or 'protperm' (protected + permitted); lag = arrow after the through green.
     leftTurns: {
@@ -103,7 +107,7 @@
   // Everything that must refresh when the settings change.
   function settingsChanged() {
     Traffic.resetStats(state.sim); // stats should describe the new settings only
-    analysis = Lanes.analyzeIntersection(settings);
+    analyze();
     renderLayoutLabels();
     renderLeftControls();
     renderDiagram();
@@ -113,11 +117,11 @@
 
   function inputName(input) {
     if (input.dataset.field) {
-      const names = { green: 'Green', yellow: 'Yellow', allRed: 'All-red' };
+      const names = { green: Traffic.isActuated(settings) ? 'Maximum green' : 'Green', minGreen: 'Minimum green', yellow: 'Yellow', allRed: 'All-red' };
       return `${names[input.dataset.field]} time`;
     }
     if (input.dataset.approach) return `${input.dataset.approach} ${Lanes.MOVE_NAMES[input.dataset.move].toLowerCase()} volume`;
-    const names = { satFlow: 'Base saturation flow', startupLost: 'Start-up lost time', yellowUsed: 'Yellow used' };
+    const names = { satFlow: 'Base saturation flow', startupLost: 'Start-up lost time', yellowUsed: 'Yellow used', passageTime: 'Passage time' };
     return names[input.dataset.setting];
   }
 
@@ -175,6 +179,22 @@
       tr.classList.toggle('off', !plan.order.includes(Number(tr.dataset.rowPhase)));
     }
   }
+
+  // ---------- Fixed-time or actuated (Stage 9) ----------
+  // Switching the kind of control restarts the simulation.
+  el('controlMode').addEventListener('change', () => {
+    settings.control = el('controlMode').value;
+    document.body.classList.toggle('actuated', Traffic.isActuated(settings));
+    el('suggestBtn').disabled = Traffic.isActuated(settings); // Webster is for fixed-time
+    restartSimulation();
+    settingsChanged();
+    markSuggestionStale();
+  });
+  el('compareControlBtn').addEventListener('click', () => {
+    const fixed = evaluatePlan(settings.timing, 'fixed');
+    const act = evaluatePlan(settings.timing, 'actuated');
+    renderComparison(fixed, act, 'controlCompare', 'fixed → actuated');
+  });
 
   function restartSimulation() {
     state.t = 0;
@@ -255,6 +275,82 @@
     diagram.innerHTML = html;
   }
 
+  // ---------- Actuated control (Stage 9) ----------
+  // What the controller actually did: the last few minutes of greens, ring by ring.
+  function renderHistory() {
+    const ctrl = state.sim.ctrl;
+    const SPAN = 180; // seconds shown
+    const t1 = state.t, t0 = Math.max(0, t1 - SPAN);
+    const pct = (x) => (x / SPAN) * 100;
+    let html = '';
+    for (const ring of [1, 2]) {
+      html += `<div class="row"><div class="row-label">Ring ${ring}</div><div class="bar history">`;
+      let cursor = t0;
+      for (const h of ctrl.history) {
+        if (h.ring !== ring) continue;
+        const a = Math.max(h.start, t0), b = Math.min(h.end === null ? t1 : h.end, t1);
+        if (b <= a) continue;
+        if (a > cursor + 1e-6) html += `<div class="seg red" style="width:${pct(a - cursor)}%"></div>`;
+        const len = b - a;
+        const cls = h.interval === 'green' ? `green ${Signal.PHASES[h.phase].move}` : h.interval === 'yellow' ? 'yellow' : 'red';
+        html += `<div class="seg ${cls}" style="width:${pct(len)}%" title="φ${h.phase} ${h.interval} ${(h.end === null ? t1 : h.end) - h.start > 0 ? ((h.end === null ? t1 : h.end) - h.start).toFixed(1) : ''} s">${h.interval === 'green' && pct(len) > 6 ? `φ${h.phase}` : ''}</div>`;
+        cursor = b;
+      }
+      html += '</div></div>';
+    }
+    html += `<div class="axis"><span>${Math.round(t1 - t0)} s ago</span><span>now</span></div>`;
+    el('history').innerHTML = html;
+  }
+
+  function renderActuatedStats() {
+    const ctrl = state.sim.ctrl;
+    if (!ctrl || !actEstimate) return;
+    let html = `<thead><tr><th>Phase</th><th>Greens run</th><th>Average green · sim</th><th>Expected green · formula</th>
+      <th>Gap-outs</th><th>Max-outs</th><th>Skipped</th></tr></thead><tbody>`;
+    for (const p of analysis.plan.order) {
+      const st = ctrl.stats.phases[p];
+      const ex = actEstimate.phases[p];
+      html += `<tr><td>φ${p} ${Signal.phaseLabel(p)}</td><td>${st.runs}</td>
+        <td>${st.runs ? (st.green / st.runs).toFixed(1) + ' s' : '–'}</td>
+        <td>${analysis.plan.phases[p].green.toFixed(1)} s</td>
+        <td>${st.gapOuts}</td><td>${st.maxOuts}</td><td>${st.skips}</td></tr>`;
+    }
+    el('actStats').innerHTML = html + '</tbody>';
+    const st = ctrl.stats;
+    el('actCycle').textContent = st.cycles
+      ? `Average cycle: ${(st.cycleTotal / st.cycles).toFixed(1)} s measured over ${st.cycles} cycle${st.cycles === 1 ? '' : 's'}, ${actEstimate.C.toFixed(1)} s expected.`
+      : `Expected cycle: ${actEstimate.C.toFixed(1)} s. The measured average appears after the first full cycle.`;
+  }
+
+  function renderActuatedFormulas() {
+    if (!actEstimate) return;
+    const e = actEstimate;
+    const PT = settings.passageTime;
+    const rows = analysis.plan.order.map((p) => e.phases[p]);
+    const name = (r) => `φ${r.phase} ${r.label}`;
+    el('fIter').textContent = `${e.iterations} rounds here`;
+    el('fGapProb').innerHTML = rows.map((r) =>
+      `${name(r)}: q = ${fmt(r.qVph)} / 3600 = ${(r.qVph / 3600).toFixed(4)} → P = e<sup>−${(r.qVph / 3600).toFixed(4)} × ${fmt(PT)}</sup> = <b>${Actuated.gapOutProbability(r.qVph / 3600, PT).toFixed(3)}</b>`).join('<br>');
+    el('fActQueue').innerHTML = rows.map((r) =>
+      `${name(r)} (${r.group}): r = ${r.C.toFixed(2)} − ${(r.C - r.r).toFixed(2)} = ${r.r.toFixed(2)}; g<sub>s</sub> = ${fmt(r.v)} × ${r.r.toFixed(2)} / (${r.s.toFixed(0)} − ${fmt(r.v)}) = <b>${r.g_s.toFixed(2)} s</b>`).join('<br>');
+    el('fExt').innerHTML = rows.map((r) => r.q > 0
+      ? `${name(r)}: (e<sup>${r.q.toFixed(4)} × ${fmt(PT)}</sup> − 1) / ${r.q.toFixed(4)} = <b>${r.ext.toFixed(2)} s</b>`
+      : `${name(r)}: no traffic → E[ext] = PT = <b>${fmt(PT)} s</b>`).join('<br>');
+    el('fActGreen').innerHTML = rows.map((r) => {
+      const t = settings.timing[r.phase];
+      const lim = r.limit === 'max' ? ` → G<sub>max</sub> = <b>${fmt(t.green)} s</b> (max-out)` : r.limit === 'min' ? ` → G<sub>min</sub> = <b>${fmt(t.minGreen)} s</b>` : '';
+      const shown = e.plan.phases[r.phase].green;
+      const rest = shown > r.G + 0.05 ? ` <span class="note">rests in green until the other ring is done: ${shown.toFixed(2)} s</span>` : '';
+      return `${name(r)}: ${fmt(settings.startupLost)} + ${r.g_s.toFixed(2)} + ${r.ext.toFixed(2)} = ${r.limit ? r.raw.toFixed(2) + ' s' : `<b>${r.raw.toFixed(2)} s</b>`}${lim}${rest}`;
+    }).join('<br>') + `<br>Expected cycle: C = <b>${e.C.toFixed(2)} s</b>`;
+    const kmin = Performance.actuatedKmin(PT);
+    const kLines = [];
+    for (const ap of analysis.approaches) for (const r of ap.groups) {
+      kLines.push(`${ap.id} ${r.id}: X = ${r.X.toFixed(2)} → k = <b>${r.k.toFixed(3)}</b>`);
+    }
+    el('fK').innerHTML = `PT = ${fmt(PT)} s → k<sub>min</sub> = <b>${kmin.toFixed(3)}</b><br>` + kLines.join('<br>');
+  }
+
   // Show whole numbers without ".0"; otherwise round to `digits` decimals.
   function fmt(x, digits = 1) {
     return Number.isInteger(x) ? String(x) : x.toFixed(digits);
@@ -265,11 +361,13 @@
     const plan = analysis.plan;
     const C = plan.C;
     const ph = (p) => plan.phases[p];
-    const S = (p) => settings.timing[p].green + settings.timing[p].yellow + settings.timing[p].allRed;
+    // Actuated: the expected (average) greens from "The math: actuated control"
+    const tm = actEstimate ? actEstimate.timing : settings.timing;
+    const S = (p) => tm[p].green + tm[p].yellow + tm[p].allRed;
 
     // Part 1: signal timing (ring-and-barrier)
     el('fPhases').innerHTML = plan.order
-      .map((p) => { const t = settings.timing[p]; return `S<sub>${p}</sub> = ${fmt(t.green)} + ${fmt(t.yellow)} + ${fmt(t.allRed)} = <b>${fmt(S(p))} s</b> <span class="note">${ph(p).label}</span>`; })
+      .map((p) => { const t = tm[p]; return `S<sub>${p}</sub> = ${fmt(t.green)} + ${fmt(t.yellow)} + ${fmt(t.allRed)} = <b>${fmt(S(p))} s</b> <span class="note">${ph(p).label}</span>`; })
       .join('<br>');
     el('fCycle').innerHTML = plan.barriers.map((b) => {
       const ringText = b.rings.map((seq, r) => `ring ${r + 1}: ${seq.map((p) => fmt(S(p))).join(' + ')} = ${fmt(b.ringSums[r])}`).join(', ');
@@ -277,7 +375,7 @@
     }).join('<br>') + `<br>C = ${plan.barriers.map((b) => fmt(b.length)).join(' + ')} = <b>${fmt(C)} s</b>`;
     const ext = plan.order.filter((p) => ph(p).extension > 0);
     el('fExtension').innerHTML = ext.length
-      ? ext.map((p) => `φ${p} ${ph(p).label}: ${fmt(settings.timing[p].green)} + ${fmt(ph(p).extension)} = <b>${fmt(ph(p).green)} s</b> of green`).join('<br>')
+      ? ext.map((p) => `φ${p} ${ph(p).label}: ${fmt(tm[p].green)} + ${fmt(ph(p).extension)} = <b>${fmt(ph(p).green)} s</b> of green`).join('<br>')
       : 'Both rings are the same length in each barrier, so no phase is extended.';
     el('fChange').innerHTML = plan.order
       .map((p) => `CI<sub>${p}</sub> = ${fmt(ph(p).yellow)} + ${fmt(ph(p).allRed)} = <b>${fmt(ph(p).yellow + ph(p).allRed)} s</b>`)
@@ -318,6 +416,8 @@
       return `g<sub>${p}</sub> = ${fmt(x.green)} − ${fmt(settings.startupLost)} + ${fmt(x.e)} = <b>${fmt(x.g)} s</b>${note}`;
     }).join('<br>');
 
+    renderActuatedFormulas();
+
     el('fServed').innerHTML = plan.order.map((p) => {
       const x = ph(p);
       const hh = x.move === 'L' ? Lanes.E_LP * h : h;
@@ -333,7 +433,14 @@
   }
 
   // ---------- Stage 7 formulas: lanes, turns and lane groups ----------
-  let analysis = Lanes.analyzeIntersection(settings);
+  // HCM analysis. Actuated: first estimate the average greens, then analyze
+  // as if those were fixed greens (with the actuated k in the delay).
+  let analysis = null, actEstimate = null;
+  function analyze() {
+    actEstimate = Traffic.isActuated(settings) ? Actuated.estimate(settings) : null;
+    analysis = Lanes.analyzeIntersection(actEstimate ? actEstimate.settings : settings);
+  }
+  analyze();
   const groupName = (ap, g) => `${ap.id} ${g.id}`;
 
   function renderLaneFormulas() {
@@ -417,14 +524,14 @@
         lines.cap.push(`${name}: c = ${r.s.toFixed(0)} × ${fmt(g)} / ${fmt(C)} = <b>${r.c.toFixed(0)} veh/h</b>`);
         lines.vc.push(`${name}: X = ${fmt(r.v)} / ${r.c.toFixed(0)} = <b>${r.X.toFixed(2)}</b>`);
         lines.d1.push(`${name}: 0.5 × ${fmt(C)} × (1 − ${(g / C).toFixed(3)})² / (1 − ${Math.min(1, r.X).toFixed(2)} × ${(g / C).toFixed(3)}) = <b>${r.d1.toFixed(1)} s</b>`);
-        lines.d2.push(`${name}: X = ${r.X.toFixed(2)}, c = ${r.c.toFixed(0)} → <b>${r.d2.toFixed(1)} s</b>`);
+        lines.d2.push(`${name}: X = ${r.X.toFixed(2)}, c = ${r.c.toFixed(0)}${actEstimate ? `, k = ${r.k.toFixed(3)}` : ''} → <b>${r.d2.toFixed(1)} s</b>`);
         lines.d.push(`${name}: ${r.d1.toFixed(1)} × 1 + ${r.d2.toFixed(1)} + 0 = <b>${r.d.toFixed(1)} s</b> (LOS ${r.los})`);
       }
     }
     el('fCapacity').innerHTML = lines.cap.join('<br>');
     el('fVC').innerHTML = lines.vc.join('<br>');
     el('fD1').innerHTML = lines.d1.join('<br>');
-    el('fD2').innerHTML = `Using T = ${T} h, k = ${k}, I = ${I}:<br>` + lines.d2.join('<br>');
+    el('fD2').innerHTML = (actEstimate ? `Using T = ${T} h, I = ${I}, and the actuated k (see “The math: actuated control”):<br>` : `Using T = ${T} h, k = ${k}, I = ${I}:<br>`) + lines.d2.join('<br>');
     el('fD').innerHTML = 'Using PF = 1, d<sub>3</sub> = 0:<br>' + lines.d.join('<br>');
 
     const apLines = analysis.approaches.map((ap) => Number.isFinite(ap.delay)
@@ -528,7 +635,7 @@
 
     const minutes = (sim.time - sim.statsStart) / 60;
     el('perfSince').textContent =
-      `Measured over ${minutes.toFixed(1)} min of simulated time (about ${Math.floor((sim.time - sim.statsStart) / C)} cycles) since your last change. Longer runs give steadier numbers.`;
+      `Measured over ${minutes.toFixed(1)} min of simulated time (about ${Math.floor((sim.time - sim.statsStart) / (sim.ctrl ? analysis.plan.C : C))} cycles) since your last change. Longer runs give steadier numbers.`;
   }
 
   // ---------- Stage 4: Webster's method ----------
@@ -537,9 +644,10 @@
   const websterStatus = el('websterStatus');
 
   el('suggestBtn').addEventListener('click', () => {
+    if (Traffic.isActuated(settings)) return; // Webster is for fixed-time signals
     suggestion = Webster.suggest(settings);
     renderWebsterSteps(suggestion);
-    renderComparison(evaluatePlan(settings.timing), evaluatePlan(suggestion.finalTiming), suggestion);
+    renderComparison(evaluatePlan(settings.timing, 'fixed'), evaluatePlan(suggestion.finalTiming, 'fixed'), 'compareTable', 'before → after');
     el('websterOutput').hidden = false;
     el('applyBtn').disabled = false;
     websterStatus.textContent = '';
@@ -599,17 +707,19 @@
    * traffic ("common random numbers"). Differences then come from the
    * timing, not from luck.
    */
-  function evaluatePlan(timing) {
+  function evaluatePlan(timing, control) {
     const copy = (x) => JSON.parse(JSON.stringify(x));
-    const planSettings = { ...settings, timing: copy(timing), leftTurns: copy(settings.leftTurns), demand: copy(settings.demand) };
+    const planSettings = { ...settings, control, timing: copy(timing), leftTurns: copy(settings.leftTurns), demand: copy(settings.demand) };
     const sim = Traffic.createSimulation(planSettings);
     const WARMUP = 600, RUN = 3600;
     for (let t = 1; t <= WARMUP; t++) Traffic.advance(sim, t);
     Traffic.resetStats(sim); // ignore the warm-up, when the intersection starts empty
     for (let t = WARMUP + 1; t <= WARMUP + RUN; t++) Traffic.advance(sim, t);
 
-    const an = Lanes.analyzeIntersection(planSettings);
-    const C = an.plan.C;
+    const est = control === 'actuated' ? Actuated.estimate(planSettings) : null;
+    const an = Lanes.analyzeIntersection(est ? est.settings : planSettings);
+    // Actuated: the measured average cycle
+    const C = sim.ctrl ? Math.round(sim.ctrl.stats.cycleTotal / Math.max(1, sim.ctrl.stats.cycles)) : an.plan.C;
     let delaySum = 0, served = 0;
     const rows = [];
     sim.approaches.forEach((ap, ai) => {
@@ -652,7 +762,7 @@
     return `<span class="was">${show(before)}</span> → <span class="${cls}">${show(after)}</span>`;
   }
 
-  function renderComparison(before, after) {
+  function renderComparison(before, after, tableId, what) {
     let html = `<thead><tr><th>Lane group</th><th>v/c (X)</th><th>Delay · HCM</th><th>LOS</th>
       <th>Delay · sim</th><th>Cycle failures</th><th>Max queue</th></tr></thead><tbody>`;
     before.rows.forEach((b, i) => {
@@ -665,11 +775,11 @@
         <td>${change(b.failPct, a.failPct, 0, '%')}</td>
         <td>${change(b.maxQueue, a.maxQueue, 0, ' veh')}</td></tr>`;
     });
-    html += `<tr class="total"><td>Intersection (C ${before.C} → ${after.C} s)</td><td></td>
+    html += `<tr class="total"><td>Intersection (C ${before.C} → ${after.C} s${what === 'fixed → actuated' ? ', actuated: measured average' : ''})</td><td></td>
       <td>${change(before.total.hcmDelay, after.total.hcmDelay, 1, ' s')}</td>
       <td>${losBadge(before.total.hcmLos)} → ${losBadge(after.total.hcmLos)}</td>
       <td>${change(before.total.simDelay, after.total.simDelay, 1, ' s')}</td><td></td><td></td></tr></tbody>`;
-    el('compareTable').innerHTML = html;
+    el(tableId).innerHTML = html;
   }
 
   function renderWebsterSteps(r) {
@@ -781,13 +891,18 @@
   const intervalNames = { green: 'Green', yellow: 'Yellow', allRed: 'All-red' };
   function updateStatus(s) {
     el('stBarrier').textContent = `${s.barrier} (${s.barrier === 1 ? 'N–S' : 'E–W'})`;
-    el('stCycle').textContent = `${s.timeInCycle.toFixed(1)} / ${fmt(s.cycleLength)} s`;
+    el('stCycle').textContent = s.actuated ? `${s.timeInCycle.toFixed(1)} s (actuated)` : `${s.timeInCycle.toFixed(1)} / ${fmt(s.C)} s`;
     s.rings.forEach((r, k) => {
-      el(`stRing${k + 1}`).innerHTML = `<span class="pill ${r.interval}">${intervalNames[r.interval]}</span>φ${r.phase} ${Signal.phaseLabel(r.phase)} · ${r.remaining.toFixed(1)} s`;
+      let detail;
+      if (!s.actuated || r.interval !== 'green') detail = Number.isFinite(r.remaining) ? `${r.remaining.toFixed(1)} s left` : '';
+      else if (r.ready) detail = `green ${r.elapsed.toFixed(1)} s · done, waiting at the barrier`;
+      else if (r.minLeft > 0) detail = `green ${r.elapsed.toFixed(1)} s · min ${r.minLeft.toFixed(1)} s left`;
+      else detail = `green ${r.elapsed.toFixed(1)} s · gap timer ${r.gapLeft.toFixed(1)} · max in ${r.maxLeft.toFixed(1)} s`;
+      el(`stRing${k + 1}`).innerHTML = `<span class="pill ${r.interval}">${intervalNames[r.interval]}</span>φ${r.phase} ${Signal.phaseLabel(r.phase)} · ${detail}`;
     });
 
     const cursor = document.getElementById('cursor');
-    if (cursor) cursor.style.left = `${(s.timeInCycle / s.cycleLength) * 100}%`;
+    if (cursor && !s.actuated) cursor.style.left = `${(s.timeInCycle / s.C) * 100}%`;
     for (const b of diagram.querySelectorAll('.ring-block')) {
       b.classList.toggle('now', s.rings.some((r) => r.phase === Number(b.dataset.ringPhase)));
     }
@@ -810,14 +925,15 @@
     Traffic.advance(state.sim, state.t);
     Draw.updateVehicles(state.sim, simDt);
 
-    const signalState = Signal.stateAt(state.sim.plan, state.t);
-    Draw.render(ctx, scale, state.sim.plan, state.sim);
-    updateStatus(signalState);
+    const view = Traffic.signalView(state.sim, state.t);
+    Draw.render(ctx, scale, view, state.sim);
+    updateStatus(view);
 
     // Rebuilding the performance cards 60 times a second is wasteful;
     // 4 times a second is plenty for reading the numbers.
     if (timestamp - lastPerfUpdate > 250) {
       renderPerformance();
+      if (state.sim.ctrl) { renderHistory(); renderActuatedStats(); }
       lastPerfUpdate = timestamp;
     }
 

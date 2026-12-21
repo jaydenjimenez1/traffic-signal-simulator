@@ -1,0 +1,358 @@
+/*
+ * actuated.js — Stage 9: actuated signal control.
+ *
+ * A fixed-time signal shows the same greens every cycle, busy or not. An
+ * ACTUATED controller uses vehicle detectors (here: at the stop line) and
+ * changes each green to fit the traffic that shows up:
+ *
+ *   Minimum green (G_min): every green lasts at least this long.
+ *   Passage time (PT):     each vehicle crossing the detector keeps the green
+ *                          going for PT more seconds (the "gap timer").
+ *   GAP-OUT:               no vehicle for PT seconds → the green ends early.
+ *   Maximum green (G_max): the green ends here even if cars keep coming (MAX-OUT).
+ *   Skip:                  a left-turn phase with nobody waiting doesn't run.
+ *   Recall:                through phases run every cycle (at least G_min),
+ *                          even with nobody waiting ("minimum recall").
+ *
+ * Rings and barriers work as in Stage 8. When the last phase of a ring is
+ * done, it stays green ("rests") until the other ring is done too, then both
+ * cross the barrier together.
+ *
+ * This file has two parts:
+ *   1. Formulas that ESTIMATE the average green of each phase (used for the
+ *      HCM numbers and shown in "The math: actuated control").
+ *   2. The CONTROLLER that runs inside the simulation, cycle by cycle.
+ */
+const Actuated = (function () {
+  /* ========================= 1. Formulas ========================= */
+
+  // Chance that the gap between two random (Poisson) detector actuations is
+  // longer than the passage time: P(gap > PT) = e^(−q·PT), q in veh/s.
+  function gapOutProbability(q, PT) {
+    return Math.exp(-q * PT);
+  }
+
+  /*
+   * Expected time from when the queue has cleared until the green gaps out:
+   *   E[ext] = (e^(q·PT) − 1) / q
+   * Every gap shorter than PT restarts the gap timer; the green ends after the
+   * first gap longer than PT. With no traffic (q → 0) this is just PT.
+   */
+  function expectedExtension(q, PT) {
+    if (q <= 0) return PT;
+    return (Math.exp(q * PT) - 1) / q;
+  }
+
+  /*
+   * Time to serve the queue that built up during the red:
+   *   g_s = v · r / (s − v)          (v, s in veh/h; r = red, s)
+   * It's the same "queue clearing" formula used for oncoming traffic in Stage 7.
+   */
+  function queueServiceTime(v, s, r) {
+    if (v <= 0) return 0;
+    if (v >= s) return Infinity;
+    return (v * r) / (s - v);
+  }
+
+  /*
+   * Expected displayed green of one phase:
+   *   G = l1 + g_s + E[ext],  kept between G_min and G_max
+   * (start-up lost time, then the queue, then the extensions until a gap-out).
+   */
+  function phaseGreen({ v, s, r, q, PT, l1, Gmin, Gmax }) {
+    const g_s = queueServiceTime(v, s, r);
+    const ext = expectedExtension(q, PT);
+    const raw = l1 + g_s + ext;
+    let G = raw, limit = null;
+    if (!(raw < Gmax)) { G = Gmax; limit = 'max'; }
+    else if (raw < Gmin) { G = Gmin; limit = 'min'; }
+    return { v, s, r, q, g_s, ext, raw, G, limit };
+  }
+
+  // The lane group that needs the most green in phase p, and the flow that
+  // actuates the phase's detectors.
+  function phaseDemand(settings, analysis, p) {
+    const ph = Signal.PHASES[p];
+    const ap = analysis.approaches.find((a) => a.id === ph.approach);
+    const d = settings.demand[ph.approach];
+    if (ph.move === 'L') {
+      // Green arrow: the left-turners that queued during the red, at s_prot.
+      // With a flashing yellow arrow, the lefts the permitted green can serve
+      // (c_perm) don't need the arrow: only the rest do (as in Webster's method).
+      const v = ap.mode === 'protperm' ? Math.max(0, d.L - ap.left.c_perm) : d.L;
+      return { group: `${ap.id} L`, v, s: ap.left.s_prot, qVph: v };
+    }
+    let best = null;
+    for (const g of ap.groups) {
+      if (g.id === 'L' && ap.mode !== 'permitted') continue; // has its own phase
+      if (!best || g.v / g.s > best.v / best.s) best = { group: `${ap.id} ${g.id}`, v: g.v, s: g.s };
+    }
+    // Detectors of the through phase: through and right lanes, plus the left
+    // lane when the left is permitted (then it has no phase of its own).
+    best.qVph = d.T + d.R + (ap.mode === 'permitted' ? d.L : 0);
+    return best;
+  }
+
+  /*
+   * estimate(settings): average greens of an actuated signal.
+   * The greens depend on the red (a longer red builds a longer queue), and the
+   * red depends on the other greens. So we guess (start at the max greens),
+   * work out every phase's green, rebuild the cycle, and repeat until the
+   * numbers stop changing. Each round moves halfway to the new answer, which
+   * keeps the guesses from bouncing back and forth.
+   */
+  function estimate(settings) {
+    const PT = settings.passageTime;
+    const l1 = settings.startupLost;
+    const tm = JSON.parse(JSON.stringify(settings.timing));
+    for (const p of Object.keys(tm)) tm[p].green = settings.timing[p].green; // start at G_max
+    let rows = {}, plan = null, iterations = 0;
+    for (iterations = 1; iterations <= 300; iterations++) {
+      const s2 = { ...settings, timing: tm };
+      plan = Signal.buildPlan(s2);
+      const analysis = Lanes.analyzeIntersection(s2, plan);
+      let change = 0;
+      rows = {};
+      for (const p of plan.order) {
+        const dm = phaseDemand(settings, analysis, p);
+        const r = plan.C - plan.phases[p].g;
+        const row = phaseGreen({
+          v: dm.v, s: dm.s, r, q: dm.qVph / 3600, PT, l1,
+          Gmin: settings.timing[p].minGreen, Gmax: settings.timing[p].green,
+        });
+        rows[p] = { phase: p, label: plan.phases[p].label, group: dm.group, qVph: dm.qVph, C: plan.C, ...row };
+        const next = 0.5 * tm[p].green + 0.5 * row.G;
+        change = Math.max(change, Math.abs(next - tm[p].green));
+        tm[p].green = next;
+      }
+      if (change < 1e-4) break;
+    }
+    const final = { ...settings, timing: tm };
+    plan = Signal.buildPlan(final);
+    return { settings: final, timing: tm, plan, C: plan.C, phases: rows, iterations };
+  }
+
+  /* ========================= 2. The controller ========================= */
+
+  /*
+   * createController(sim): runs inside the simulation. traffic.js asks it:
+   *   windows[A].T / windows[A].L  — effective-green windows of approach A
+   *     { open, close, end, protected, phase }. While a green is still on,
+   *     close = end = Infinity: nobody knows yet when it will end.
+   *   nextEventTime()  — the next moment the controller might change something
+   *   step(t)          — make that change (end a green, start the next phase…)
+   *   actuate(p, t)    — a vehicle crossed a detector of phase p at time t
+   */
+  function createController(sim) {
+    const s = sim.settings;
+    const ctrl = {
+      barrier: 1,
+      barrierStart: 0,
+      cycleStart: 0,
+      windows: {},
+      visit: [],            // windows opened during the current barrier
+      history: [],          // { ring, phase, interval, start, end } for the diagram
+      stats: null,
+      rings: [1, 2].map((ring) => ({ ring, seq: [], idx: -1, phase: null, interval: 'done', start: 0 })),
+    };
+    for (const a of Signal.APPROACHES) ctrl.windows[a.id] = { T: [], L: [] };
+    resetStats(ctrl);
+
+    const approachSim = (id) => sim.approaches.find((x) => x.approach.id === id);
+
+    // Is anyone waiting for phase p at time t? Through phases are on recall.
+    function hasCall(p, t) {
+      const ph = Signal.PHASES[p];
+      if (ph.move === 'T') return true;
+      const ap = approachSim(ph.approach);
+      const lane = ap.lanes[0]; // the left-turn lane
+      return lane.vehicles.some((v) => v.move === 'L' && v.depart === null && v.arrive <= t);
+    }
+
+    function startBarrier(t, b) {
+      ctrl.barrier = b;
+      ctrl.barrierStart = t;
+      ctrl.visit = [];
+      if (b === 1) {
+        if (t > 0) { ctrl.stats.cycles++; ctrl.stats.cycleTotal += t - ctrl.cycleStart; }
+        ctrl.cycleStart = t;
+      }
+      // Forget windows that ended long ago
+      for (const id of Object.keys(ctrl.windows)) {
+        for (const k of ['T', 'L']) ctrl.windows[id][k] = ctrl.windows[id][k].filter((w) => w.end > t - 400);
+      }
+      for (const ring of ctrl.rings) {
+        ring.seq = Signal.ringSequence(s, ring.ring, b);
+        const first = nextWithCall(ring, -1, t);
+        startGreen(ring, first, t);
+      }
+    }
+
+    // Next phase in this ring (after index i) that has a call. The through
+    // phase always has one (recall), so a ring always has something to run.
+    function nextWithCall(ring, i, t) {
+      for (let k = i + 1; k < ring.seq.length; k++) {
+        const p = ring.seq[k];
+        if (hasCall(p, t)) return k;
+        ctrl.stats.phases[p].skips++;
+      }
+      return null;
+    }
+
+    function startGreen(ring, idx, t) {
+      const p = ring.seq[idx];
+      const tm = s.timing[p];
+      const ph = Signal.PHASES[p];
+      Object.assign(ring, {
+        idx, phase: p, interval: 'green', start: t, greenStart: t,
+        minEnd: t + tm.minGreen, maxEnd: t + tm.green, lastAct: -Infinity,
+        ready: false, reason: null, nextIdx: null,
+      });
+      const w = { open: t + s.startupLost, close: Infinity, end: Infinity, protected: ph.move === 'L', phase: p };
+      ring.window = w;
+      const lists = ctrl.windows[ph.approach];
+      if (ph.move === 'L') lists.L.push(w);
+      else {
+        lists.T.push(w);
+        // A permitted (or flashing-yellow-arrow) left turns on the through green
+        if (Signal.leftMode(s, ph.approach) !== 'protected') lists.L.push(w);
+      }
+      ctrl.visit.push({ approach: ph.approach, move: ph.move, w });
+      ctrl.history.push({ ring: ring.ring, phase: p, interval: 'green', start: t, end: null });
+    }
+
+    // When will this ring's green gap out or max out, if nothing else crosses?
+    function greenEndTime(ring) {
+      return Math.min(ring.maxEnd, Math.max(ring.minEnd, ring.lastAct + s.passageTime));
+    }
+
+    function ringEventTime(ring) {
+      if (ring.interval === 'green') return ring.ready ? Infinity : greenEndTime(ring);
+      if (ring.interval === 'yellow') return ring.start + s.timing[ring.phase].yellow;
+      if (ring.interval === 'allRed') return ring.start + s.timing[ring.phase].allRed;
+      return Infinity; // 'done': waiting at the barrier for the other ring
+    }
+
+    function nextEventTime() {
+      return Math.min(...ctrl.rings.map(ringEventTime));
+    }
+
+    function endHistory(ring, t) {
+      for (let k = ctrl.history.length - 1; k >= 0; k--) {
+        const h = ctrl.history[k];
+        if (h.ring === ring.ring && h.end === null) { h.end = t; break; }
+      }
+    }
+
+    // End the green: yellow starts now. The window's close and end become known.
+    function terminate(ring, t) {
+      const p = ring.phase;
+      const tm = s.timing[p];
+      const w = ring.window;
+      w.close = t + Math.min(s.yellowUsed, tm.yellow);
+      w.end = t + tm.yellow + tm.allRed;
+      const st = ctrl.stats.phases[p];
+      st.runs++;
+      st.green += t - ring.greenStart;
+      if (ring.reason === 'max') st.maxOuts++; else st.gapOuts++;
+      endHistory(ring, t);
+      ring.interval = 'yellow';
+      ring.start = t;
+      ctrl.history.push({ ring: ring.ring, phase: p, interval: 'yellow', start: t, end: null });
+    }
+
+    // Both rings are ready: end both greens together and record each lane
+    // group's service (for the cycle-failure check).
+    function crossBarrier(t) {
+      for (const ring of ctrl.rings) terminate(ring, t);
+      for (const ap of sim.approaches) {
+        for (const g of ap.groups) {
+          const ws = ctrl.visit.filter((x) => x.approach === ap.approach.id &&
+            (g.id === 'L' ? ctrl.windows[x.approach].L.includes(x.w) : x.move === 'T')).map((x) => x.w);
+          if (!ws.length) continue;
+          g.spans.push(Traffic.serviceSpan(ws));
+        }
+      }
+    }
+
+    function step(t) {
+      for (const ring of ctrl.rings) {
+        if (ringEventTime(ring) > t + 1e-9) continue;
+        if (ring.interval === 'green') {
+          // Max-out if the gap timer (or the minimum) would have run past the maximum.
+          ring.reason = Math.max(ring.minEnd, ring.lastAct + s.passageTime) >= ring.maxEnd - 1e-9 ? 'max' : 'gap';
+          const next = nextWithCall(ring, ring.idx, t);
+          if (next !== null) { ring.nextIdx = next; terminate(ring, t); }
+          else ring.ready = true; // last phase of the ring: rest in green
+        } else if (ring.interval === 'yellow') {
+          endHistory(ring, t);
+          ring.interval = 'allRed';
+          ring.start = t;
+          ctrl.history.push({ ring: ring.ring, phase: ring.phase, interval: 'allRed', start: t, end: null });
+        } else if (ring.interval === 'allRed') {
+          endHistory(ring, t);
+          if (ring.nextIdx !== null) startGreen(ring, ring.nextIdx, t);
+          else { ring.interval = 'done'; ring.start = t; }
+        }
+      }
+      if (ctrl.rings.every((r) => r.interval === 'green' && r.ready)) crossBarrier(t);
+      if (ctrl.rings.every((r) => r.interval === 'done')) startBarrier(t, 3 - ctrl.barrier);
+      // Keep the history short (about the last 10 minutes)
+      if (ctrl.history.length > 400) ctrl.history.splice(0, ctrl.history.length - 300);
+    }
+
+    // A vehicle crossed the stop-line detector of phase p while it was green.
+    function actuate(p, t) {
+      const ring = ctrl.rings.find((r) => r.phase === p && r.interval === 'green');
+      if (!ring) return;
+      ring.lastAct = Math.max(ring.lastAct, t);
+      ctrl.stats.phases[p].actuations++;
+    }
+
+    // What each ring is showing right now (for the drawing and the status box).
+    function view(t) {
+      const intervalOf = (p) => {
+        const r = ctrl.rings.find((x) => x.phase === p && x.interval !== 'done');
+        return r ? r.interval : 'red';
+      };
+      const indications = {};
+      for (const a of Signal.APPROACHES) indications[a.id] = Signal.indicationsFrom(Signal.leftMode(s, a.id), a.id, intervalOf);
+      return {
+        actuated: true,
+        barrier: ctrl.barrier,
+        timeInCycle: t - ctrl.cycleStart,
+        rings: ctrl.rings.map((r) => {
+          const tm = r.phase ? s.timing[r.phase] : null;
+          const elapsed = t - r.start;
+          const interval = r.interval === 'done' ? 'allRed' : r.interval;
+          let remaining = NaN;
+          if (r.interval === 'yellow') remaining = tm.yellow - elapsed;
+          else if (r.interval === 'allRed') remaining = tm.allRed - elapsed;
+          return {
+            phase: r.phase, interval, elapsed, remaining, ready: r.ready,
+            minLeft: r.interval === 'green' ? Math.max(0, r.minEnd - t) : 0,
+            gapLeft: r.interval === 'green' ? Math.max(0, r.lastAct + s.passageTime - t) : 0,
+            maxLeft: r.interval === 'green' ? Math.max(0, r.maxEnd - t) : 0,
+          };
+        }),
+        indications,
+      };
+    }
+
+    Object.assign(ctrl, { nextEventTime, step, actuate, view, hasCall, resetStats: () => resetStats(ctrl) });
+    startBarrier(0, 1);
+    return ctrl;
+  }
+
+  function resetStats(ctrl) {
+    ctrl.stats = { cycles: 0, cycleTotal: 0, phases: {} };
+    for (let p = 1; p <= 8; p++) ctrl.stats.phases[p] = { runs: 0, green: 0, gapOuts: 0, maxOuts: 0, skips: 0, actuations: 0 };
+  }
+
+  return {
+    gapOutProbability, expectedExtension, queueServiceTime, phaseGreen, phaseDemand, estimate,
+    createController,
+  };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Actuated;

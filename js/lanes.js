@@ -259,7 +259,10 @@ const Lanes = (function () {
         f.f_RT = rightTurnFactor(f.P_R);
         s = s0 * f.f_LT * f.f_RT;
       }
-      const r = Performance.analyzeApproach({ volume: v, satFlow: s, effectiveGreen: gg, cycleLength: C });
+      const r = Performance.analyzeApproach({
+        volume: v, satFlow: s, effectiveGreen: gg, cycleLength: C,
+        passageTime: settings.control === 'actuated' ? settings.passageTime : null,
+      });
       return { id: grp.id, lanes: grp.lanes, moves: grp.moves, v, s, g: gg, factors: f, ...r };
     });
 

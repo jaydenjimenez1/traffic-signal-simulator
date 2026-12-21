@@ -6,7 +6,8 @@
  * pretimed (fixed-time) signal with random arrivals, so:
  *   PF = 1   (progression factor: arrivals are random, not in platoons)
  *   d3 = 0   (initial-queue delay: we assume no leftover queue at the start)
- *   k  = 0.5 (incremental delay factor for pretimed control)
+ *   k  = 0.5 (incremental delay factor for pretimed control; Stage 9 adds
+ *            the smaller actuated-control k, see actuatedK)
  *   I  = 1   (upstream filtering factor for an isolated intersection)
  *   T  = 0.25 h (a 15-minute analysis period)
  */
@@ -53,15 +54,44 @@ const Performance = (function () {
     return 900 * T * ((X - 1) + Math.sqrt(Math.pow(X - 1, 2) + (8 * k * I * X) / (cap * T)));
   }
 
+  /*
+   * Stage 9: k for ACTUATED control (HCM 2000). An actuated green stretches
+   * when a random surge of cars arrives, so random arrivals add less delay
+   * than at a fixed-time signal (k = 0.5). k depends on the passage time
+   * ("unit extension", UE) and on X:
+   *   k = k_min                         for X ≤ 0.5
+   *   k = (1 − 2 k_min)(X − 0.5) + k_min   for 0.5 < X < 1
+   *   k = 0.5                           for X ≥ 1
+   * k_min = 0.04, 0.08, 0.11, 0.13, 0.15, 0.19, 0.23 for UE = 2.0, 2.5, … 5.0 s
+   * (between the listed values we interpolate; outside them we use the end values).
+   */
+  const K_MIN_TABLE = [[2.0, 0.04], [2.5, 0.08], [3.0, 0.11], [3.5, 0.13], [4.0, 0.15], [4.5, 0.19], [5.0, 0.23]];
+  function actuatedKmin(UE) {
+    const t = K_MIN_TABLE;
+    if (UE <= t[0][0]) return t[0][1];
+    for (let i = 1; i < t.length; i++) {
+      if (UE <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (UE - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+    }
+    return t[t.length - 1][1];
+  }
+  function actuatedK(X, UE) {
+    const kmin = actuatedKmin(UE);
+    if (X <= 0.5) return kmin;
+    if (X >= 1) return 0.5;
+    return (1 - 2 * kmin) * (X - 0.5) + kmin;
+  }
+
   // Everything for one approach in one call.
   // Control delay d = d1 · PF + d2 + d3, with PF = 1 and d3 = 0 here.
-  function analyzeApproach({ volume, satFlow, effectiveGreen, cycleLength }) {
+  // passageTime: give it for actuated control, so k comes from actuatedK.
+  function analyzeApproach({ volume, satFlow, effectiveGreen, cycleLength, passageTime = null }) {
     const c = capacity(satFlow, effectiveGreen, cycleLength);
     const X = vcRatio(volume, c);
     const d1 = uniformDelay(cycleLength, effectiveGreen, X);
-    const d2 = incrementalDelay(X, c);
+    const k = passageTime === null ? DEFAULTS.k : actuatedK(X, passageTime);
+    const d2 = incrementalDelay(X, c, { k });
     const d = d1 + d2;
-    return { c, X, d1, d2, d, los: levelOfService(d, X) };
+    return { c, X, d1, d2, d, k, los: levelOfService(d, X) };
   }
 
   // LOS letter from control delay. HCM (6th edition) also assigns F to any
@@ -83,7 +113,7 @@ const Performance = (function () {
   }
 
   return {
-    DEFAULTS, LOS_THRESHOLDS, capacity, vcRatio, uniformDelay, incrementalDelay,
+    DEFAULTS, LOS_THRESHOLDS, capacity, vcRatio, uniformDelay, incrementalDelay, actuatedKmin, actuatedK,
     analyzeApproach, levelOfService, weightedDelay,
   };
 })();

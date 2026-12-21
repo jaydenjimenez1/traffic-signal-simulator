@@ -196,12 +196,18 @@ const Signal = (function () {
    *           left turns allowed after yielding to oncoming traffic)
    */
   function indications(plan, approachId, t) {
+    return indicationsFrom(plan.movements[approachId].leftMode, approachId,
+      (p) => phaseStateAt(plan, p, t).interval);
+  }
+
+  // Same rules for any controller: `intervalOf(p)` says what phase p is showing
+  // ('green', 'yellow', 'allRed' or 'red'). The actuated controller uses this too.
+  function indicationsFrom(mode, approachId, intervalOf) {
     const a = approachById(approachId);
-    const tState = phaseStateAt(plan, a.throughPhase, t).interval;
+    const tState = intervalOf(a.throughPhase);
     const ball = tState === 'green' ? 'green' : tState === 'yellow' ? 'yellow' : 'red';
-    const mode = plan.movements[approachId].leftMode;
     if (mode === 'permitted') return { ball, arrow: null };
-    const lState = phaseStateAt(plan, a.leftPhase, t).interval;
+    const lState = intervalOf(a.leftPhase);
     let arrow = lState === 'green' ? 'green' : lState === 'yellow' ? 'yellow' : 'red';
     if (mode === 'protperm' && arrow === 'red') {
       if (ball === 'green') arrow = 'flash';
@@ -212,7 +218,7 @@ const Signal = (function () {
 
   return {
     INTERVALS, APPROACHES, PHASES, approachById, phaseLabel, phaseDuration, cycleLength,
-    leftMode, ringSequence, buildPlan, phaseStateAt, stateAt, indications,
+    leftMode, ringSequence, buildPlan, phaseStateAt, stateAt, indications, indicationsFrom,
   };
 })();
 
