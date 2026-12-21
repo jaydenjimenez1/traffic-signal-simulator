@@ -308,3 +308,23 @@ a { color: var(--accent); }
 .seg.flash { background: repeating-linear-gradient(135deg, var(--yellow) 0 6px, #fde68a 6px 12px); color: #854d0e; }
 .sw.flash { background: repeating-linear-gradient(135deg, var(--yellow) 0 4px, #fde68a 4px 8px); }
 @media (max-width: 420px) { .group-table .opt { display: none; } .group-table { font-size: 0.8rem; } .group-table th, .group-table td { padding: 4px 2px; } }
+
+/* ===== Stage 9: actuated control ===== */
+.act-only, .act-only-inline, .act-only-block { display: none; }
+body.actuated .act-only { display: table-cell; }
+body.actuated .act-only-inline { display: inline; }
+body.actuated .act-only-block { display: block; }
+body.actuated .fixed-only { display: none; }
+.control-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 4px 0 8px; }
+.control-row label { font-weight: 600; font-size: 0.92rem; display: flex; align-items: center; gap: 6px; }
+.control-row select, .control-row input {
+  font: inherit; font-size: 16px; padding: 6px 6px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+}
+.control-row input { width: 4.2rem; }
+body.actuated .control-row label.act-only-inline { display: flex; }
+.history .seg { font-size: 0.72rem; }
+.history .seg.L { background: #f59e0b; color: #1f2937; }
+#actStats td, #actStats th { white-space: nowrap; }
+body.actuated #diagram .cursor-track { display: none; }
+#history { margin-top: 4px; }
+#suggestBtn + * , .btn-row + .act-only-block { margin-top: 10px; }
