@@ -15,7 +15,8 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
   formula, symbol and HCM number; the page remembers your choice. With the math off, movements and lanes have plain
   names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
-- Top-down animated intersection with an 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
+- 3D animated intersection you can turn and zoom (hand-written WebGL, no libraries), or a flat top-down view
+- An 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
 - Fixed-time or actuated control: minimum and maximum greens, passage time, gap-out, max-out,
   skipped left-turn phases, a "what actually happened" strip, and a fixed-time vs actuated comparison
 - Pedestrians at four crosswalks: WALK / flashing DON'T WALK signals, pedestrian minimum green,
@@ -78,7 +79,8 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
 | `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |
 | `js/corridor-app.js` | The corridor page: street view, time-space diagram, inputs and formulas |
-| `js/draw.js` | Canvas drawing and car animation |
+| `js/draw.js` | Flat (top-down) drawing and car animation |
+| `js/draw3d.js` | The 3D view of the same cars, signals and people, in plain WebGL |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 

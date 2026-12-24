@@ -41,12 +41,22 @@
 
     <!-- ===== The intersection animation ===== -->
     <section class="card sim-card">
-      <canvas id="intersection" role="img"
-              aria-label="Top-down view of a four-way intersection with a signal on each approach"></canvas>
+      <div class="sim-view" id="simView">
+        <canvas id="scene3d" aria-hidden="true"></canvas>
+        <canvas id="intersection" role="img" tabindex="0"
+                aria-label="Top-down view of a four-way intersection with a signal on each approach"></canvas>
+        <div class="view-tools">
+          <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+          <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+          <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
+        </div>
+      </div>
+      <p class="hint view-hint" id="viewHint" hidden>Drag to look around. Pinch, or use + and −, to zoom.</p>
 
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
         <button id="reset" class="btn" type="button">Reset simulation</button>
+        <button id="viewToggle" class="btn" type="button" hidden>Flat view</button>
         <label class="speed">Speed
           <select id="speed">
             <option value="1">1×</option>
@@ -1000,6 +1010,7 @@
   <script src="js/webster.js"></script>
   <script src="js/throughput.js"></script>
   <script src="js/draw.js"></script>
+  <script src="js/draw3d.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
