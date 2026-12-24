@@ -18,6 +18,11 @@
  * too long, it backs up onto the city street (spillback), so the meter
  * releases more cars (queue override).
  *
+ * Stage 21: a toll plaza on the ramp, and a long merge lane. The plaza can only
+ * serve so many cars per hour, so it limits the ramp just like a meter does.
+ * The merge lane doesn't add capacity (the freeway past it is no wider), but it
+ * makes the merge less crowded: see mergeQuality.
+ *
  * No DOM here: the page (ramp-app.js) and the tests both use these functions.
  */
 const Ramp = (function () {
@@ -29,6 +34,11 @@ const Ramp = (function () {
   const RAMP_LANE_CAP = 2000; // most an unmetered ramp lane can feed in, veh/h
   const METER_MIN = 240;     // slowest meter rate per ramp lane, veh/h (15 s cycle)
   const METER_MAX = 900;     // fastest meter rate per ramp lane, veh/h (4 s cycle)
+
+  const CASH_CAP = 350;      // cars a cash booth serves, veh/h
+  const EPASS_CAP = 1200;    // E-PASS lane between toll booths, veh/h
+  const OPEN_CAP = 1800;     // lane under an all-electronic gantry (no booths), veh/h
+  const S_FR = 45;           // speed on the ramp, mph (used by the 4-lane merge formula)
 
   const DEFAULTS = {
     mainLanes: 3,
@@ -43,6 +53,10 @@ const Ramp = (function () {
     meter: 'fixed',       // 'none' | 'fixed' | 'responsive'
     rate: 750,            // fixed meter rate, veh/h (all ramp lanes)
     margin: 99,           // responsive meter aims for this % of the merge capacity
+    toll: 'booths',       // 'none' | 'booths' (cash booths + E-PASS lanes) | 'electronic' (a gantry, nobody stops)
+    booths: 2,            // cash booths; there is also one E-PASS lane per ramp lane
+    cashPct: 20,          // % of ramp drivers who pay cash
+    accelFt: 1200,        // merge (acceleration) lane length, ft
     override: true,       // release cars when the ramp queue is nearly full
     overridePct: 90,      // queue override threshold, % of storage
   };
@@ -67,6 +81,39 @@ const Ramp = (function () {
   // Cars the ramp can store: N = L · lanes / spacing
   function storage(p) {
     return (p.storageFt * p.rampLanes) / SPACING_FT;
+  }
+
+  // Most cars per hour the toll plaza lets through. Everyone waits in the same
+  // line on the ramp, so the plaza is full as soon as either kind of lane is:
+  //   cash:   booths · 350 / P_cash        E-PASS:   n_r · 1200 / (1 − P_cash)
+  function tollCapacity(p) {
+    if (p.toll === 'none') return { cash: Infinity, epass: Infinity, cap: RAMP_LANE_CAP * p.rampLanes };
+    if (p.toll === 'electronic') return { cash: Infinity, epass: OPEN_CAP * p.rampLanes, cap: OPEN_CAP * p.rampLanes };
+    const share = p.cashPct / 100;
+    const cash = share > 0 ? (p.booths * CASH_CAP) / share : Infinity;
+    const epass = share < 1 ? (p.rampLanes * EPASS_CAP) / (1 - share) : Infinity;
+    return { cash, epass, cap: Math.min(cash, epass) };
+  }
+
+  // How crowded the merge feels (HCM merge segments): density in the two right
+  // lanes and the merge lane, from the freeway flow vF, ramp flow vR and lane length L_A.
+  //   v12 = vF · P_FM          (freeway cars in the two right lanes)
+  //   D = 5.475 + 0.00734 vR + 0.0078 v12 − 0.00627 L_A   (pc/mi/ln)
+  // Covers 2 to 4 freeway lanes; returns null for 5.
+  function mergeQuality(p, vF, vR) {
+    const N = p.mainLanes, LA = p.accelFt;
+    if (N > 4) return null;
+    const pfm = N === 2 ? 1 : N === 3 ? 0.5775 + 0.000028 * LA : 0.2178 - 0.000125 * vR + (0.01115 * LA) / S_FR;
+    let v12 = vF * pfm;
+    if (N > 2) {                                 // HCM check: the outer lanes can't be unreasonably full
+      const outer = N - 2, each = (vF - v12) / outer;
+      if (each > 2700) v12 = vF - 2700 * outer;
+      else if (each > 1.5 * (v12 / 2)) v12 = vF / (N === 3 ? 1.75 : 2.5);
+    }
+    const density = 5.475 + 0.00734 * vR + 0.0078 * v12 - 0.00627 * LA;
+    const over = vF + vR > diagram(p).Q;
+    const los = over ? 'F' : density <= 10 ? 'A' : density <= 20 ? 'B' : density <= 28 ? 'C' : density <= 35 ? 'D' : 'E';
+    return { pfm, v12, density, los, over };
   }
 
   // Meter rate limits for the number of ramp lanes
@@ -119,12 +166,13 @@ const Ramp = (function () {
   // Unmetered breakdown: the queue's state and how fast its back moves upstream.
   function breakdown(p) {
     const d = diagram(p);
-    const total = p.upstream + p.ramp;
+    const ramp = Math.min(p.ramp, tollCapacity(p).cap); // the toll plaza may hold some back
+    const total = p.upstream + ramp;
     if (total <= d.Q) return null;
-    const qMain = d.Qdrop - p.ramp;        // mainline flow inside the queue
+    const qMain = d.Qdrop - ramp;        // mainline flow inside the queue
     const kQueue = d.kj - qMain / d.w;      // congested density at that flow
     const kUp = p.upstream / p.ffs;         // arriving traffic, free-flowing
-    return { total, qMain, kQueue, kUp, u: shockSpeed(p.upstream, kUp, qMain, kQueue) };
+    return { total, ramp, qMain, kQueue, kUp, u: shockSpeed(p.upstream, kUp, qMain, kQueue) };
   }
 
   // Demand at time t (s): shoulder for 30 min, a 15-min rise, the peak hour,
@@ -156,7 +204,7 @@ const Ramp = (function () {
     const pShare = p.rampLanes / (p.mainLanes + p.rampLanes);
     const det = Math.max(0, m - Math.round(DETECTOR_MI / dx)); // the detector sits at the entry to this cell
     const h = DT / 3600;
-    const rampCap = RAMP_LANE_CAP * p.rampLanes;
+    const rampCap = Math.min(RAMP_LANE_CAP * p.rampLanes, tollCapacity(p).cap); // the toll plaza limits the ramp, meter or not
 
     // Start at the shoulder demand, free-flowing
     const k0 = (p.upstream * p.shoulder / 100) / p.ffs;
@@ -318,8 +366,8 @@ const Ramp = (function () {
   }
 
   return {
-    DT, SPACING_FT, DETECTOR_MI, UPDATE_S, CELL_S, RAMP_LANE_CAP, METER_MIN, METER_MAX, DEFAULTS, RISE, PEAK_START, PEAK_END, RUN_END,
-    laneCapacity, diagram, storage, rateLimits, demandCapacityRate, rampQueue, responsiveRate,
+    DT, SPACING_FT, DETECTOR_MI, UPDATE_S, CELL_S, RAMP_LANE_CAP, CASH_CAP, EPASS_CAP, OPEN_CAP, S_FR, METER_MIN, METER_MAX, DEFAULTS, RISE, PEAK_START, PEAK_END, RUN_END,
+    laneCapacity, diagram, storage, tollCapacity, mergeQuality, rateLimits, demandCapacityRate, rampQueue, responsiveRate,
     merge, shockSpeed, breakdown, demandFactor, simulate,
   };
 })();
