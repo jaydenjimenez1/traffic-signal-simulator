@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='1' width='16' height='30' rx='8' fill='%2315201b'/%3E%3Ccircle cx='16' cy='8' r='4' fill='%23ef4444'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23facc15'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%2322c55e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="actuated">
   <script src="js/show-math.js"></script>
   <header class="topbar">
     <div class="wrap topbar-row">
@@ -26,18 +26,18 @@
   </header>
   <div class="wrap page-head">
     <h1>Time a four-way traffic light</h1>
-    <p class="tagline">Change the lights, the lanes and the traffic, and see how long everyone waits</p>
+    <p class="tagline">Run a light through a whole day, from empty streets at 3 AM to rush hour, and see how long everyone waits</p>
   </div>
 
   <main class="wrap layout">
     <section class="card full intro">
       <h2>How to use this page</h2>
       <ol class="intro-steps">
-        <li><b>Watch.</b> Cars arrive at random from all four sides and wait at the light for their turn to go.</li>
-        <li><b>Change something.</b> Try longer greens, more traffic or more lanes. The simulation restarts right away.</li>
+        <li><b>Watch.</b> Sensors in the road light up blue when a car is on them. A car at a red starts a countdown to its green.</li>
+        <li><b>Change something.</b> Drag the clock to rush hour or the middle of the night. Try longer greens or more lanes.</li>
         <li><b>See how it went.</b> “How it's going” shows how long drivers wait, with a grade from A (hardly any wait) to F (jammed).</li>
       </ol>
-      <p class="tip">Not sure what timing to use? Press <b>Suggest timing</b> further down and the page works one out for you.</p>
+      <p class="tip">Want to see why sensors help? Switch <b>Kind of light</b> to a plain timer and watch drivers sit at a red at 3 AM with nobody around.</p>
     </section>
 
     <!-- ===== The intersection animation ===== -->
@@ -53,6 +53,7 @@
           <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
         </div>
       </div>
+      <p class="now-line" id="nowLine"></p>
       <p class="hint view-hint only-3d" hidden>Drag to look around. Pinch, or use + and −, to zoom.</p>
 
       <div class="playback">
@@ -71,27 +72,58 @@
     </section>
     </div>
 
+    <!-- ===== Time of day (Stage 19) ===== -->
+    <section class="card day-card">
+      <div class="day-head">
+        <h2>Time of day</h2>
+        <label class="check"><input type="checkbox" id="dayOn" checked> Run through the day</label>
+      </div>
+      <div id="dayBody">
+        <p class="day-now"><b id="dayClock">7:30 AM</b> <span id="dayNow"></span></p>
+        <div class="day-chart" id="dayChart"></div>
+        <input type="range" id="dayHour" class="day-slider" min="0" max="23.75" step="0.25" value="7.5" aria-label="Time of day">
+        <div class="day-jumps">
+          <button class="btn small" type="button" data-hour="3">Night</button>
+          <button class="btn small" type="button" data-hour="8">Morning rush</button>
+          <button class="btn small" type="button" data-hour="12">Midday</button>
+          <button class="btn small" type="button" data-hour="17">Evening rush</button>
+          <label class="speed">One hour takes
+            <select id="dayRate">
+              <option value="60" selected>1 minute</option>
+              <option value="12">5 minutes</option>
+              <option value="1">1 hour (real)</option>
+              <option value="0">Stop the clock</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="dayPlans" checked> Let the light change its timing by the clock</label>
+        <p class="hint" id="dayPlanNote" aria-live="polite"></p>
+      </div>
+    </section>
+
     <!-- ===== Timing inputs ===== -->
     <section class="card controls-card">
       <h2>Signal timing</h2>
       <div class="control-row">
         <label>Kind of light
           <select id="controlMode" aria-label="Type of signal control">
-            <option value="fixed" selected>Same timing every round</option>
-            <option value="actuated">Sensors that react to cars</option>
+            <option value="actuated" selected>Sensors that react to cars</option>
+            <option value="fixed">Plain timer, no sensors</option>
           </select>
         </label>
         <label class="act-only-inline">End a green after a gap of <span class="sym">PT</span>
           <input type="number" data-setting="passageTime" value="3" min="1" max="6" step="0.5" aria-label="Passage time in seconds"> s
         </label>
+        <label class="check act-only-inline"><input type="checkbox" id="restOn" checked> Stay green until someone else is waiting</label>
       </div>
       <p class="hint">How long each light stays green, then yellow, then red for everyone (all-red), in seconds.</p>
       <p class="hint fixed-only">Each row is one group of cars' turn to go. The north–south street takes its turns first,
         then the east–west street. Grayed-out rows are left-turn arrows that aren't used, because those drivers wait for a
         gap in oncoming traffic instead.<span class="math-only"> Engineers call each row a <b>phase</b> (φ).</span></p>
       <p class="hint act-only-block"><b>Sensors</b> in the road see the cars. Each green lasts at least <b>Shortest</b>, keeps
-        going while cars keep coming (a gap longer than the one you set ends it), and never runs past <b>Longest</b>.
-        A left arrow with nobody waiting is skipped.</p>
+        going while cars keep coming (a gap longer than the one you set ends it). When a car stops at a red, or someone
+        pushes the walk button, a countdown starts: the other street can keep its green for at most <b>Longest</b> more seconds.
+        With nobody waiting, the busier street just stays green. A left arrow with nobody waiting is skipped.</p>
 
       <table class="timing-table phase-table">
         <thead>
@@ -241,7 +273,8 @@
     <section class="card controls-card">
       <h2>Traffic</h2>
       <p class="hint">How many cars arrive each hour from each side, split by where they're going, and how many lanes each
-        side has. With 2 or more lanes, the inside lane is only for turning left.</p>
+        side has. With 2 or more lanes, the inside lane is only for turning left.
+        <span id="dayDemandNote">These are the numbers for the <b>busiest hour</b> (5 PM). The time of day sets how much of it is on the road.</span></p>
 
       <div class="level-row">
         <label for="trafficLevel">Traffic level</label>
@@ -345,9 +378,10 @@
       <div class="table-scroll"><table class="compare" id="actStats"></table></div>
       <p class="hint" id="actCycle"></p>
 
-      <h3 class="compare-title">Same timing every round vs. sensors</h3>
+      <h3 class="compare-title">Plain timer vs. sensors</h3>
       <p class="hint">Runs both kinds of light on exactly the same cars for a pretend hour, so the comparison is fair.
-        The fixed light uses your greens; the sensor light uses them as its longest greens.</p>
+        The traffic is what's on the road at this time of day. With the clock picking the timing, each light gets its own plan;
+        otherwise the timer uses your greens and the sensor light uses them as its longest greens.</p>
       <button id="compareControlBtn" class="btn primary" type="button">Compare</button>
       <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
       <div class="table-scroll"><table class="compare" id="controlCompare"></table></div>
@@ -418,7 +452,7 @@
         </div>
         <button id="suggestBtn" class="btn primary" type="button">Suggest timing</button>
       </div>
-      <p class="hint act-only-block"><b>This works for lights with the same timing every round.</b> Switch “Kind of light” back to use it.</p>
+      <p class="hint act-only-block"><b>This works for a plain timer.</b> Switch “Kind of light” to the plain timer to use it.</p>
 
       <div id="websterOutput" hidden>
         <ol class="steps" id="websterSteps"></ol>
@@ -463,7 +497,7 @@
             waits longer at the red. Turn up the traffic level to see where your timing stops keeping up.</p>
         </div>
       </div>
-      <p class="hint act-only-block"><b>This works for lights with the same timing every round.</b> Switch “Kind of light” back to use it.</p>
+      <p class="hint act-only-block"><b>This works for a plain timer.</b> Switch “Kind of light” to the plain timer to use it.</p>
       <div class="fixed-only">
         <div class="control-row">
           <label>Longest round allowed
@@ -1011,6 +1045,7 @@
   <script src="js/pedestrians.js"></script>
   <script src="js/actuated.js"></script>
   <script src="js/webster.js"></script>
+  <script src="js/daytime.js"></script>
   <script src="js/throughput.js"></script>
   <script src="js/draw.js"></script>
   <script src="js/scene3d.js"></script>

@@ -51,7 +51,7 @@
         demand, watch vehicles queue and discharge, and see the results traffic engineers use to judge a
         signal: capacity, volume-to-capacity ratio, control delay, level of service (LOS), and cycle failures.
         A <b>Suggest timing</b> button applies Webster’s method and compares the result with your timing,
-        using the same random traffic for both. The signal can also run <b>actuated</b>: detectors stretch or
+        using the same random traffic for both. The signal runs <b>actuated</b> or fixed-time: detectors stretch or
         shorten each green to fit the cars that actually show up, and a <b>Compare</b> button runs fixed-time
         and actuated control on the same random traffic. Pedestrians cross at all four crosswalks with WALK and
         flashing DON'T WALK signals, and yellow and all-red can be calculated with the ITE formulas.</p>
@@ -91,6 +91,17 @@
           left-turn phase runs only if a left-turner is waiting when its turn comes (a leading left: at the start of
           the barrier; a lagging left: when the through phase ends); otherwise it is <i>skipped</i>. The last phase
           of each ring rests in green until the other ring is done, then both rings cross the barrier together.</li>
+        <li><b>Resting in green (on by default):</b> the way most real sensor lights work. The street with more traffic
+          keeps its green, with no recall on the other street, until a <i>call</i>: a car reaching a red, or a push button.
+          The call starts the countdown. The green then ends when no car has crossed for PT seconds, and at the latest
+          G<sub>max</sub> after the call. After serving the side street the light returns to the busier one. A left-turner who
+          could also turn on a flashing yellow arrow counts as a call only after waiting 15 s. The “green in under … s” labels
+          assume every green ahead runs to its limit, so they can still go up if a left-turner arrives.</li>
+        <li><b>Time of day:</b> the volumes you type are for the busiest hour (5 PM). Every 15 minutes of the day clock they are
+          multiplied by that hour’s share (4% at 2 AM, 92% at 7 AM, 72% at noon) and by a direction factor: up to 20% more cars heading
+          south and east and 20% fewer heading north and west at 8 AM, and the reverse at 5 PM. Five timing plans (overnight, morning rush, midday,
+          evening rush, evening) are worked out with Webster’s method from the highest volumes in their hours. Sensor lights use
+          1.5 × those greens as their longest greens (15–60 s; 8–60 s for left arrows).</li>
         <li><b>Pedestrians:</b> people reach each crosswalk at random (Poisson) at the rate you set, wait at the
           curb, and start across only on WALK. Each crosswalk goes with the through phase that runs alongside it
           (north crosswalk with φ4, east with φ6, south with φ8, west with φ2). WALK starts with that phase’s green,
@@ -303,6 +314,12 @@
     <section class="card" id="limitations">
       <h2>Limitations: read the numbers with these in mind</h2>
       <ul>
+        <li><b>The daily traffic pattern is invented.</b> It has the usual weekday shape, but it isn’t a count from a real street.
+          The day clock also runs faster than the cars (one hour takes a minute unless you change it), so a rush hour builds up
+          and clears faster than in real life. Real signals also ease into a new plan over a few cycles; here a plain timer
+          switches when both plans show the same lights.</li>
+        <li><b>Expected greens assume the light keeps cycling.</b> While it rests in green, the measured rounds are longer than the
+          formula’s, mostly at night.</li>
         <li><b>Measured delay covers vehicles that have crossed.</b> When v/c &gt; 1 the queue grows without
           limit and the longest waits are still in the queue, so the “sim” average underestimates delay.</li>
         <li><b>Sim and HCM delay measure different things when demand exceeds capacity.</b> The HCM

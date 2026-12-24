@@ -17,6 +17,9 @@ Built by Jayden Jimenez, civil engineering student (transportation).
   names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
 - 3D animated intersection you can turn and zoom (hand-written WebGL, no libraries), or a flat top-down view
 - An 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
+- A sensor light that rests in green until a car or push button at a red starts a countdown; sensors in the road light up
+  under cars, and each waiting side shows how long until its green
+- A day clock: traffic rises and falls over 24 hours, the light switches between five timing plans, and it gets dark at night
 - Fixed-time or actuated control: minimum and maximum greens, passage time, gap-out, max-out,
   skipped left-turn phases, a "what actually happened" strip, and a fixed-time vs actuated comparison
 - Pedestrians at four crosswalks: WALK / flashing DON'T WALK signals, pedestrian minimum green,
@@ -71,7 +74,8 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/performance.js` | HCM formulas: capacity, v/c, uniform and incremental delay, LOS |
 | `js/lanes.js` | Lane layout, lane groups, turning and lane-utilization factors, left-turn capacity (protected, permitted, both) |
 | `js/pedestrians.js` | ITE yellow and all-red, pedestrian timing (WALK, FDW, minimum green), pedestrian delay, and pedestrians in the simulation |
-| `js/actuated.js` | Actuated control: expected-green formulas and the controller (gap-out, max-out, skips) |
+| `js/actuated.js` | Actuated control: expected-green formulas and the controller (gap-out, max-out, skips, resting in green) |
+| `js/daytime.js` | Time of day: hourly traffic, rush-hour direction, and the timing plan for each part of the day |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
 | `js/ramp.js` | Ramp metering: freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
@@ -87,7 +91,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 
-The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `throughput`, `ramp`, `corridor`) never touch the screen,
+The math files (`signal`, `traffic`, `performance`, `lanes`, `pedestrians`, `actuated`, `webster`, `daytime`, `throughput`, `ramp`, `corridor`) never touch the screen,
 which keeps them easy to test.
 
 ## Assumptions
