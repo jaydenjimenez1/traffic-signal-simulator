@@ -1088,6 +1088,59 @@ test('Ramp simulation: spillback and the queue override', (t) => {
   t.ok('But the extra cars break down the merge', on.breakdownMin !== null);
 });
 
+/* ===================== Toll plaza and merge lane (Stage 21) ===================== */
+
+test('Toll plaza: cars per hour it can serve', (t) => {
+  // 2 booths × 350 = 700 cash cars/h. With 20% paying cash: 700 / 0.2 = 3500 cars/h in all.
+  // 2 E-PASS lanes × 1200 = 2400. With 80% on E-PASS: 2400 / 0.8 = 3000 cars/h. The smaller one rules: 3000.
+  // 1 booth, 50% cash: 350 / 0.5 = 700 (E-PASS side: 2400 / 0.5 = 4800) → 700.
+  // All-electronic: 2 lanes × 1800 = 3600.
+  const p = Ramp.DEFAULTS;
+  const a = Ramp.tollCapacity(p);
+  t.close('Cash side', a.cash, 3500, 1e-9);
+  t.close('E-PASS side', a.epass, 3000, 1e-9);
+  t.close('Plaza', a.cap, 3000, 1e-9);
+  t.close('One booth, half pay cash', Ramp.tollCapacity({ ...p, booths: 1, cashPct: 50 }).cap, 700, 1e-9);
+  t.close('Nobody pays cash', Ramp.tollCapacity({ ...p, cashPct: 0 }).cap, 2400, 1e-9);
+  t.equal('All-electronic', Ramp.tollCapacity({ ...p, toll: 'electronic' }).cap, 3600);
+  t.equal('No toll', Ramp.tollCapacity({ ...p, toll: 'none' }).cap, 4000);
+});
+
+test('Toll plaza: a slow plaza holds cars back like a meter', (t) => {
+  // Plaza at 700 cars/h, ramp 800, no meter: 6300 + 700 = 7000 ≤ 7050, so the merge never breaks down.
+  // Ramp queue: 800 f > 700 when f > 0.875, from 30 + 15 × 0.175 / 0.3 = 38.75 min. The excess rises to
+  // 100 veh/h over 6.25 min: 0.5 × 100 × 6.25 / 60 = 5.208 cars; peak hour 100; fall 5.208 → 110.42 cars
+  const slow = { booths: 1, cashPct: 50, meter: 'none' };
+  const s = Ramp.simulate(slow).totals;
+  t.equal('No breakdown', s.breakdownMin, null);
+  t.close('Longest ramp queue', s.maxQueue, 110.42, 0.2);
+  t.close('No cars lost', s.arrived - s.departed - s.left, 0, 1e-6);
+  t.equal('Formula agrees: no breakdown', Ramp.breakdown({ ...Ramp.DEFAULTS, ...slow }), null);
+  const fast = Ramp.simulate({ toll: 'electronic', meter: 'none' }).totals;
+  t.ok('All-electronic, no meter: the merge breaks down', fast.breakdownMin !== null);
+});
+
+test('Merge lane length: HCM merge density', (t) => {
+  // 3 lanes, vF = 6300, vR = 750, L_A = 1200 ft: P_FM = 0.5775 + 0.000028 × 1200 = 0.6111
+  //   v12 = 6300 × 0.6111 = 3849.93; lane 3 gets 2450.07 (under 2700 and under 1.5 × 1924.97: fine)
+  //   D = 5.475 + 0.00734 × 750 + 0.0078 × 3849.93 − 0.00627 × 1200 = 5.475 + 5.505 + 30.0295 − 7.524 = 33.485 → D
+  // L_A = 300 ft: P_FM = 0.5859, v12 = 3691.17, D = 5.475 + 5.505 + 28.7911 − 1.881 = 37.890 → E
+  // 2 lanes: everyone is in lanes 1–2. vF = 3000, vR = 500, 1200 ft: D = 5.475 + 3.67 + 23.4 − 7.524 = 25.021 → C
+  // 4 lanes, vF = 6000, vR = 800, 1200 ft: P_FM = 0.2178 − 0.1 + 13.38 / 45 = 0.415133; v12 = 2490.8
+  //   outer lanes (6000 − 2490.8) / 2 = 1754.6 ≤ 1.5 × 1245.4: fine. D = 5.475 + 5.872 + 19.4282 − 7.524 = 23.251 → C
+  const p = Ramp.DEFAULTS;
+  const long = Ramp.mergeQuality(p, 6300, 750), short = Ramp.mergeQuality({ ...p, accelFt: 300 }, 6300, 750);
+  t.close('v12', long.v12, 3849.93, 0.001);
+  t.close('Density, 1200 ft', long.density, 33.485, 0.001);
+  t.equal('Grade, 1200 ft', long.los, 'D');
+  t.close('Density, 300 ft', short.density, 37.890, 0.001);
+  t.equal('Grade, 300 ft', short.los, 'E');
+  t.close('2 lanes', Ramp.mergeQuality({ ...p, mainLanes: 2 }, 3000, 500).density, 25.021, 0.001);
+  t.close('4 lanes', Ramp.mergeQuality({ ...p, mainLanes: 4 }, 6000, 800).density, 23.251, 0.001);
+  t.equal('Over capacity is F', Ramp.mergeQuality(p, 6300, 800).los, 'F');
+  t.equal('5 lanes: not covered', Ramp.mergeQuality({ ...p, mainLanes: 5 }, 6300, 800), null);
+});
+
 /* ===================== Corridor coordination (Stage 12) ===================== */
 
 test('Corridor: travel times and green-wave offsets', (t) => {
