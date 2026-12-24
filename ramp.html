@@ -42,10 +42,30 @@
 
     <!-- ===== Animation ===== -->
     <section class="card sim-card">
-      <canvas id="freeway" role="img" aria-label="A freeway seen from above with an on-ramp joining on the right. The road is shaded by speed; queued cars wait at the ramp meter."></canvas>
+      <div class="sim-view" id="freewayView">
+      <canvas id="freeway3d" class="scene3d" aria-hidden="true"></canvas>
+      <canvas id="freeway" role="img" tabindex="0" aria-label="A freeway seen from above with an on-ramp joining on the right. The road is shaded by speed; queued cars wait at the ramp meter."></canvas>
+      <div class="view-tools">
+        <button id="slideLeft" type="button" aria-label="Move along the freeway, left" title="Move along the freeway">‹</button>
+        <button id="slideRight" type="button" aria-label="Move along the freeway, right" title="Move along the freeway">›</button>
+        <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+        <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+        <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
+      </div>
+      </div>
+      <p class="hint view-hint only-3d" hidden>Yellow cars come from the ramp. The freeway turns <b>dark blue</b> where cars slow down.
+        Drag to look around. The road is drawn shorter than it really is so you can see the cars.</p>
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
         <button id="restart" class="btn" type="button">Restart</button>
+        <button id="viewToggle" class="btn" type="button" hidden>Flat view</button>
+        <label class="speed only-3d" hidden>Camera
+          <select id="cameraMode">
+            <option value="merge">The merge</option>
+            <option value="meter">The ramp meter</option>
+            <option value="whole">Whole freeway</option>
+          </select>
+        </label>
         <label class="speed">Show
           <select id="scenario">
             <option value="mine">Your meter</option>
@@ -54,6 +74,7 @@
         </label>
         <label class="speed">Speed
           <select id="speed">
+            <option value="10">10×</option>
             <option value="30">30×</option>
             <option value="60" selected>60×</option>
             <option value="120">120×</option>
@@ -255,6 +276,8 @@
   </footer>
 
   <script src="js/ramp.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/ramp3d.js"></script>
   <script src="js/ramp-app.js"></script>
 </body>
 </html>

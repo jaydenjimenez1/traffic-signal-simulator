@@ -37,7 +37,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
   and most-cars cycles, applies one with a click, and checks them in the simulation
 - A [ramp metering page](ramp.html): a freeway on-ramp in the Cell Transmission Model with merge capacity,
   capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
-  an animation, charts over time, speed heatmaps, and your meter compared with no meter
+  a 3D view of the merge, the meter or the whole freeway (or a flat view), charts over time, speed heatmaps, and your meter compared with no meter
 - A [corridor coordination page](corridor.html): 2–6 signals on one street with a common cycle and offsets, green waves
   in either direction or the best for both, progression bandwidth, a time-space diagram with car paths and green bands,
   a 3D street view where you can ride along with a car (or a flat view), and your offsets compared with no coordination
@@ -82,6 +82,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/draw.js` | Flat (top-down) drawing and car animation |
 | `js/scene3d.js` | The shared 3D tools in plain WebGL: shapes, light and shadows, camera, dragging and zooming |
 | `js/draw3d.js` | The intersection in 3D: the same cars, signals and people as the flat view |
+| `js/ramp3d.js` | The freeway and ramp in 3D: turns the flow model into cars by counting them |
 | `js/corridor3d.js` | The corridor street in 3D: lined-up cars, green waves on the road, the follow camera |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |

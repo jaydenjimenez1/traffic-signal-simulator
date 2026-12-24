@@ -146,7 +146,10 @@
       <h3>Ramp metering simplifications</h3>
       <ul>
         <li><b>Traffic is a fluid, not individual cars.</b> The freeway and the ramp move fractions of cars, and the meter lets cars
-          through at a steady rate instead of one per green. The dots in the animation are drawn from the densities, about 4 cars per dot.</li>
+          through at a steady rate instead of one per green. The cars in the animation are drawn from the densities, one for about every 4 cars.</li>
+        <li><b>How the 3D view places its cars.</b> It counts: car number n is drawn where exactly n cars have passed, N(x, t) = n (a
+          cumulative count, or Moskowitz function). The road is squeezed, and the meter's light turns green once per car drawn, so it
+          blinks about 4 times slower than the real one would. With extreme ramp traffic, cars can briefly overlap right at the merge.</li>
         <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. The merge has no acceleration lane:
           it is the cell where the ramp joins.</li>
         <li><b>Breakdown is certain and instant.</b> In real traffic, breakdown is random: a merge near capacity may hold for a while
@@ -577,7 +580,7 @@
       <p><a href="https://github.com/jaydenjimenez1">GitHub: jaydenjimenez1</a> ·
         <a href="https://github.com/jaydenjimenez1/traffic-signal-simulator">Source code</a></p>
       <p class="hint">Plain HTML, CSS and JavaScript: no frameworks, no server, no build step.
-        The 3D views of the intersection and the corridor street are drawn with WebGL, which is built into the browser. They only change how the simulation looks, not the numbers.</p>
+        The 3D views of the intersection, the freeway ramp and the corridor street are drawn with WebGL, which is built into the browser. They only change how the simulation looks, not the numbers.</p>
     </section>
   </main>
 
