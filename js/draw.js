@@ -502,8 +502,9 @@ const Draw = (function () {
     }
   }
 
-  function drawVehicles(ctx, sim, geo) {
-    const blinkOn = Math.floor(sim.time * 2.5) % 2 === 0;
+  // Work out where every car is and which way it faces, and hand each one to
+  // `use`. Both the flat view and the 3D view (draw3d.js) go through here.
+  function eachCar(sim, geo, use) {
     for (const ap of sim.approaches) {
       const A = ap.approach.id;
       const leg = geo.legs[A];
@@ -518,15 +519,25 @@ const Draw = (function () {
           // Past the end of its path: it has driven off the screen.
           if (vis.pos > path.length || pt.y < -CAR_LEN - 2) continue;
           const world = rotatePoint(pt.x, pt.y, angle);
-          ctx.save();
-          ctx.translate(world.x, world.y);
-          ctx.rotate(Math.atan2(pt.dy, pt.dx) - Math.PI / 2 + angle);
-          const turning = v.move !== 'T' && blinkOn ? v.move : null;
-          drawCar(ctx, CAR_COLORS[v.id % CAR_COLORS.length], turning);
-          ctx.restore();
+          use({
+            id: v.id, move: v.move, vis, x: world.x, y: world.y,
+            angle: Math.atan2(pt.dy, pt.dx) - Math.PI / 2 + angle,
+            color: CAR_COLORS[v.id % CAR_COLORS.length],
+          });
         }
       }
     }
+  }
+
+  function drawVehicles(ctx, sim, geo) {
+    const blinkOn = Math.floor(sim.time * 2.5) % 2 === 0;
+    eachCar(sim, geo, (car) => {
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.angle);
+      drawCar(ctx, car.color, car.move !== 'T' && blinkOn ? car.move : null);
+      ctx.restore();
+    });
   }
 
   // ---------- Pedestrians (Stage 10) ----------
@@ -554,8 +565,9 @@ const Draw = (function () {
     }
   }
 
-  // Draw the people at each crosswalk: waiting at the curb, or walking across.
-  function drawPedestrians(ctx, sim, geo, view, blinkOn) {
+  // Where every person is: waiting at the curb, or walking across.
+  // Like eachCar, this is shared with the 3D view.
+  function eachPerson(sim, geo, use) {
     if (!sim.peds) return;
     for (const c of Peds.CROSSWALKS) {
       const cw = sim.peds.crosswalks[c.id];
@@ -566,7 +578,7 @@ const Draw = (function () {
       const waitingAt = { 1: 0, '-1': 0 };
       for (const p of cw.people) {
         if (p.arrive > sim.time) continue;
-        let x, y;
+        let x, y, walking = false;
         if (p.start === null || p.start > sim.time) {
           // Waiting on the corner, in a little cluster beside the crosswalk
           const k = waitingAt[p.dir]++;
@@ -577,15 +589,27 @@ const Draw = (function () {
           if (f >= 1) continue;
           x = xStart[p.dir] + f * (xStart[-p.dir] - xStart[p.dir]);
           y = yMid + (p.dir === 1 ? -5 : 5); // keep right
+          walking = true;
         }
         const pt = rotatePoint(x, y, angle);
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.beginPath(); ctx.arc(pt.x + 1, pt.y + 1, 4.8, 0, 2 * Math.PI); ctx.fill();
-        ctx.fillStyle = ['#7c3aed', '#0f766e', '#b45309', '#be123c'][p.id % 4];
-        ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.8, 0, 2 * Math.PI); ctx.fill();
-        ctx.fillStyle = '#fde68a';
-        ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.2, 0, 2 * Math.PI); ctx.fill();
+        use({ id: p.id, x: pt.x, y: pt.y, walking, angle: angle - p.dir * Math.PI / 2, color: ['#7c3aed', '#0f766e', '#b45309', '#be123c'][p.id % 4] });
       }
+    }
+  }
+
+  function drawPedestrians(ctx, sim, geo, view, blinkOn) {
+    if (!sim.peds) return;
+    eachPerson(sim, geo, (p) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath(); ctx.arc(p.x + 1, p.y + 1, 4.8, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4.8, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, 2 * Math.PI); ctx.fill();
+    });
+    for (const c of Peds.CROSSWALKS) {
+      const leg = geo.legs[c.id];
+      const angle = ANGLE[c.id];
       // One pedestrian signal at each end of the crosswalk, on the grass corner
       const state = view.peds && view.peds[c.id];
       if (state) {
@@ -636,7 +660,7 @@ const Draw = (function () {
     ctx.font = '600 13px system-ui, sans-serif';
     const where = plain ? street : `Barrier ${state.barrier}`;
     ctx.fillText(view.actuated
-      ? `${where} · ${plain ? 'sensors' : 'actuated'} · ${plain ? 'round' : 'cycle'} ${state.timeInCycle.toFixed(0)} s`
+      ? `${where} · ${plain ? 'sensors ·' : 'actuated · cycle'} ${state.timeInCycle.toFixed(0)} s`
       : `${where} · ${state.timeInCycle.toFixed(0)} of ${view.C.toFixed(0)} s`, 22, SIZE - 63);
 
     state.rings.forEach((r, k) => {
@@ -687,16 +711,40 @@ const Draw = (function () {
         const arrowHead = rotatePoint(leg.boxLeft - 50, leg.stopY - 30, angle);
         drawArrowHead(ctx, arrowHead.x, arrowHead.y, ind[approach.id].arrow, blinkOn);
       }
+    }
+    drawLabels(ctx, view, sim, geo, (x, y) => ({ x, y }));
+  }
 
-      const badge = rotatePoint(CENTER - (leg.nIn * LANE) / 2, 22, angle);
-      drawBadge(ctx, badge.x, badge.y, approach.id);
+  // The N/E/S/W badges, "Waiting" labels and the box in the corner. `where`
+  // turns a spot on the ground (and a height above it) into a spot on the
+  // canvas: no change for the flat view, the camera's job for the 3D view.
+  function drawLabels(ctx, view, sim, geo, where) {
+    for (const ap of sim.approaches) {
+      const id = ap.approach.id;
+      const leg = geo.legs[id];
+      const b = rotatePoint(CENTER - (leg.nIn * LANE) / 2, 22, ANGLE[id]);
+      const badge = where(b.x, b.y, 18);
+      drawBadge(ctx, badge.x, badge.y, id);
 
-      const label = rotatePoint(leg.boxLeft - 52, 64, angle);
+      const q = rotatePoint(leg.boxLeft - 52, 64, ANGLE[id]);
+      const label = where(q.x, q.y, 18);
       drawQueueLabel(ctx, label.x, label.y, Traffic.queueLength(ap, sim.time));
     }
-
     drawBanner(ctx, view);
   }
 
-  return { SIZE, TRAVEL_TIME, render, updateVehicles, clearVehicles };
+  // Just the roads and their markings, with plain white stop bars (for the 3D ground).
+  function paintRoads(ctx, geo, sim) {
+    drawGround(ctx, geo);
+    for (const ap of sim.approaches) {
+      const id = ap.approach.id;
+      inRotatedFrame(ctx, ANGLE[id], () => drawLeg(ctx, geo.legs[id], ap.lanes, { ball: 'marking', arrow: null }, true));
+    }
+  }
+
+  return {
+    SIZE, TRAVEL_TIME, render, updateVehicles, clearVehicles,
+    // Pieces the 3D view (draw3d.js) reuses
+    parts: { LANE, SIDEWALK, CAR_LEN, CROSSWALK_W, COLORS, ANGLE, geometry, eachCar, eachPerson, paintRoads, drawLabels },
+  };
 })();
