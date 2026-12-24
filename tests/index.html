@@ -4,32 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tests · Traffic Signal Timing Simulator</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='1' width='16' height='30' rx='8' fill='%2315201b'/%3E%3Ccircle cx='16' cy='8' r='4' fill='%23ef4444'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23facc15'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%2322c55e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../css/style.css">
-  <style>
-    .summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--radius); font-weight: 700; font-size: 1.05rem; margin-bottom: 16px; }
-    .summary.pass { background: #dcfce7; color: #166534; }
-    .summary.fail { background: #fee2e2; color: #991b1b; }
-    .summary .btn { margin-left: auto; font-weight: 500; font-size: 0.95rem; }
-    .suite { margin-bottom: 12px; }
-    .suite h2 { font-size: 1.05rem; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
-    .mark { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; color: #fff; font-size: 0.8rem; flex: none; }
-    .mark.pass { background: #16a34a; } .mark.fail { background: #dc2626; }
-    .checks { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    .checks th, .checks td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
-    .checks th { color: var(--muted); font-weight: 600; }
-    .checks td.val { font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .checks tr.fail td { background: #fef2f2; color: #991b1b; font-weight: 600; }
-    .error { white-space: pre-wrap; }
-    .intro p { margin: 0 0 8px; }
-  </style>
 </head>
 <body>
-  <header class="site-header">
-    <div class="wrap header-row">
-      <div>
-        <h1>Automated tests</h1>
-        <p class="tagline">Every formula checked against hand-calculated values</p>
-      </div>
+  <header class="topbar">
+    <div class="wrap topbar-row">
+      <a class="brand" href="../"><svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true"><rect width="34" height="16" rx="8" fill="#15201b"/><circle cx="8" cy="8" r="3.6" fill="#ef4444"/><circle cx="17" cy="8" r="3.6" fill="#facc15"/><circle cx="26" cy="8" r="3.6" fill="#22c55e"/></svg> Traffic Signal Simulator</a>
       <nav class="site-nav" aria-label="Site">
         <a href="../">Simulator</a>
         <a href="../ramp.html">Ramp meter</a>
@@ -39,18 +21,19 @@
       </nav>
     </div>
   </header>
+  <div class="wrap page-head">
+    <h1>Automated tests</h1>
+    <p class="tagline">Every formula checked against hand-calculated values</p>
+  </div>
 
   <main class="wrap">
-    <section class="card intro" style="margin-bottom:16px">
-      <p>These tests load the same JavaScript files the simulator uses and compare their answers
-        with values calculated by hand. Each test's source code shows the hand calculation in a comment
-        (<code>tests/math.test.js</code>).</p>
-      <p>The tests run automatically when this page opens. A failing check is highlighted in red with
-        the expected and actual values.</p>
-    </section>
+    <p class="hint">These tests load the same JavaScript files the simulator uses and compare their answers with values
+      calculated by hand (the hand calculations are in <code>tests/math.test.js</code>). They run by themselves when this
+      page opens. Open a test to see its checks; one that fails opens itself and turns red.</p>
 
     <div id="summary" class="summary">Running…</div>
-    <div id="results"></div>
+    <div id="results" class="card suites"></div>
+
   </main>
 
   <!-- The code under test: the same files index.html uses -->
@@ -90,8 +73,8 @@
         '<button class="btn" type="button" onclick="render()">Run again</button>';
 
       document.getElementById('results').innerHTML = results.map((r) => `
-        <section class="card suite">
-          <h2><span class="mark ${r.pass ? 'pass' : 'fail'}">${r.pass ? '✓' : '✗'}</span>${escapeHtml(r.name)}</h2>
+        <details class="suite"${r.pass ? '' : ' open'}>
+          <summary><span class="mark ${r.pass ? 'pass' : 'fail'}">${r.pass ? '✓' : '✗'}</span>${escapeHtml(r.name)}<span class="count">${r.checks.length} ${r.checks.length === 1 ? 'check' : 'checks'}</span></summary>
           ${r.error ? `<p class="error">Crashed: ${escapeHtml(r.error.stack || r.error)}</p>` : ''}
           <table class="checks">
             <thead><tr><th>Check</th><th>Expected (hand calc)</th><th>Actual (code)</th></tr></thead>
@@ -104,7 +87,7 @@
                 </tr>`).join('')}
             </tbody>
           </table>
-        </section>`).join('');
+        </details>`).join('');
     }
     render();
   </script>
