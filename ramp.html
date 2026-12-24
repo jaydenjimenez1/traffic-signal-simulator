@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ramp Metering · Traffic Signal Timing Simulator</title>
   <meta name="description" content="A freeway on-ramp with a ramp meter: mainline and ramp flow, merge capacity, capacity drop, ramp queue spillback and the cell transmission model.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#070e15">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='1' width='16' height='30' rx='8' fill='%2315201b'/%3E%3Ccircle cx='16' cy='8' r='4' fill='%23ef4444'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23facc15'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%2322c55e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -13,7 +13,7 @@
   <script src="js/show-math.js"></script>
   <header class="topbar">
     <div class="wrap topbar-row">
-      <a class="brand" href="./"><svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true"><rect width="34" height="16" rx="8" fill="#15201b"/><circle cx="8" cy="8" r="3.6" fill="#ef4444"/><circle cx="17" cy="8" r="3.6" fill="#facc15"/><circle cx="26" cy="8" r="3.6" fill="#22c55e"/></svg> Traffic Signal Simulator</a>
+      <a class="brand" href="./"><svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true"><rect width="34" height="16" rx="8" fill="#1e303d"/><circle cx="8" cy="8" r="3.6" fill="#ef4444"/><circle cx="17" cy="8" r="3.6" fill="#facc15"/><circle cx="26" cy="8" r="3.6" fill="#22c55e"/></svg> Traffic Signal Simulator</a>
       <nav class="site-nav" aria-label="Site">
         <a href="./">Simulator</a>
         <a href="ramp.html" aria-current="page">Ramp meter</a>
@@ -33,7 +33,7 @@
     <section class="card full intro">
       <h2>How to use this page</h2>
       <ol class="intro-steps">
-        <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway turns dark where cars slow down; the on-ramp joins on the right.</li>
+        <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway glows light blue where cars slow down; the on-ramp joins on the right.</li>
         <li><b>Change the meter.</b> Pick no meter, a fixed rate, or one that adjusts itself, and try different amounts of traffic.</li>
         <li><b>Compare.</b> The table shows how much time everyone lost, with your meter and with no meter at all.</li>
       </ol>
@@ -55,7 +55,7 @@
         <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
       </div>
       </div>
-      <p class="hint view-hint only-3d" hidden>Yellow cars come from the ramp. The freeway turns <b>dark blue</b> where cars slow down.
+      <p class="hint view-hint only-3d" hidden>Yellow cars come from the ramp. The freeway glows <b>light blue</b> where cars slow down.
         Drag to look around. The road is drawn shorter than it really is so you can see the cars.</p>
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
@@ -90,7 +90,7 @@
       </div>
       <div class="speed-legend" aria-hidden="true">
         <span>Speed:</span><span class="ramp-swatch"></span><span id="legendLo">0</span>–<span id="legendHi">65 mph</span>
-        <span class="legend-note">darker = slower</span>
+        <span class="legend-note">lighter = slower</span>
       </div>
       <p class="hint" id="liveText" aria-live="polite"></p>
     </section>
@@ -176,7 +176,7 @@
 
       <h3 class="compare-title">Speed along the freeway over time</h3>
       <p class="hint">Each picture is the whole run. Time goes right and cars drive upward; the dashed line is where the ramp joins.
-        Dark means slow. A dark patch spreading down from the dashed line is a jam growing back up the freeway.</p>
+        Light means slow. A light patch spreading down from the dashed line is a jam growing back up the freeway.</p>
       <div class="heatmaps" id="heatmaps"></div>
     </section>
 

@@ -15,6 +15,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
   formula, symbol and HCM number; the page remembers your choice. With the math off, movements and lanes have plain
   names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
+- A dark, control-room look on every page, with glowing 3D city models
 - 3D animated intersection you can turn and zoom (hand-written WebGL, no libraries), or a flat top-down view
 - An 8-phase NEMA ring-and-barrier signal (green, yellow, all-red)
 - A sensor light that rests in green until a car or push button at a red starts a countdown; sensors in the road light up
