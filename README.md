@@ -40,7 +40,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
   an animation, charts over time, speed heatmaps, and your meter compared with no meter
 - A [corridor coordination page](corridor.html): 2–6 signals on one street with a common cycle and offsets, green waves
   in either direction or the best for both, progression bandwidth, a time-space diagram with car paths and green bands,
-  an animated street view, and your offsets compared with no coordination
+  a 3D street view where you can ride along with a car (or a flat view), and your offsets compared with no coordination
 - A ring-and-barrier diagram and a per-approach timing diagram with a live cursor
 - Every formula shown with your numbers plugged in and every variable defined
 - [Automated tests](tests/) that check the math against hand-calculated values
@@ -80,7 +80,9 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |
 | `js/corridor-app.js` | The corridor page: street view, time-space diagram, inputs and formulas |
 | `js/draw.js` | Flat (top-down) drawing and car animation |
-| `js/draw3d.js` | The 3D view of the same cars, signals and people, in plain WebGL |
+| `js/scene3d.js` | The shared 3D tools in plain WebGL: shapes, light and shadows, camera, dragging and zooming |
+| `js/draw3d.js` | The intersection in 3D: the same cars, signals and people as the flat view |
+| `js/corridor3d.js` | The corridor street in 3D: lined-up cars, green waves on the road, the follow camera |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
 

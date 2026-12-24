@@ -180,6 +180,10 @@
       <ul>
         <li><b>Point queues.</b> Waiting cars stack at the stop line instead of taking up road behind it, so a long queue never blocks the
           signal upstream. The street view draws them in a line for clarity.</li>
+        <li><b>The 3D street is squeezed.</b> Blocks are drawn much shorter than they are, or the cars would be specks. To line cars up,
+          each one copies the car ahead a moment later and one car length back (Newell's car-following rule), and starts and stops are
+          smoothed over 1.5 s. So a car can appear to cross just after red begins, and a very long line can reach back through the light
+          behind it. None of this changes the results, which come from the point queues.</li>
         <li><b>No speeding up or slowing down.</b> Cars move at the progression speed or wait; there is no start-up lost time, so a queue
           leaves one car every h seconds from the first instant of green.</li>
         <li><b>Only through traffic on the main street.</b> No cars turn on or off from the side streets, and no left-turn phases.
@@ -573,7 +577,7 @@
       <p><a href="https://github.com/jaydenjimenez1">GitHub: jaydenjimenez1</a> ·
         <a href="https://github.com/jaydenjimenez1/traffic-signal-simulator">Source code</a></p>
       <p class="hint">Plain HTML, CSS and JavaScript: no frameworks, no server, no build step.
-        The 3D view is drawn with WebGL, which is built into the browser. It only changes how the simulation looks, not the numbers.</p>
+        The 3D views of the intersection and the corridor street are drawn with WebGL, which is built into the browser. They only change how the simulation looks, not the numbers.</p>
     </section>
   </main>
 

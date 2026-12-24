@@ -41,9 +41,31 @@
 
     <!-- ===== Street view and time-space diagram ===== -->
     <section class="card full">
-      <canvas id="street" role="img" aria-label="A street seen from above with a row of signals. Eastbound cars drive to the right in the lower lane, westbound cars to the left in the upper lane."></canvas>
+      <div class="sim-view" id="streetView">
+      <canvas id="street3d" class="scene3d" aria-hidden="true"></canvas>
+      <canvas id="street" role="img" tabindex="0" aria-label="A street seen from above with a row of signals. Eastbound cars drive to the right in the lower lane, westbound cars to the left in the upper lane."></canvas>
+      <div class="follow-info only-3d" id="followInfo" hidden></div>
+      <div class="view-tools">
+        <button id="slideLeft" type="button" aria-label="Move along the street, left" title="Move along the street">‹</button>
+        <button id="slideRight" type="button" aria-label="Move along the street, right" title="Move along the street">›</button>
+        <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+        <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+        <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
+      </div>
+      </div>
+      <p class="hint view-hint only-3d" hidden>The glowing strips are the <b>green waves</b>: a car inside one gets green after green, unless a line of waiting cars is in its way.
+        Pick <b>Follow a blue car</b> to ride along and count its stops. Drag to look around. The blocks are drawn shorter than
+        they really are so you can see the cars.</p>
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
+        <button id="viewToggle" class="btn" type="button" hidden>Flat view</button>
+        <label class="speed only-3d" hidden>Camera
+          <select id="cameraMode">
+            <option value="">Whole street</option>
+            <option value="EB">Follow a blue car</option>
+            <option value="WB">Follow an orange car</option>
+          </select>
+        </label>
         <label class="speed">Show
           <select id="scenario">
             <option value="mine">Your timing</option>
@@ -206,6 +228,8 @@
   </footer>
 
   <script src="js/corridor.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/corridor3d.js"></script>
   <script src="js/corridor-app.js"></script>
 </body>
 </html>
