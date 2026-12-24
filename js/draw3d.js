@@ -161,6 +161,37 @@ const Draw3D = (function () {
   }
 
   // Lamps, arrows, walk signs and the colored stop bars
+  // The sensors in the pavement: a thin frame, filled in while a car is on it
+  function listSensors(sim, geo) {
+    const out = [];
+    for (const ap of sim.approaches) {
+      const A = ap.approach.id;
+      const frame = place(0, 0, 0, ANGLE[A]);
+      const put = (x, z, w, d, paint, alpha) => out.push({
+        mesh: engine.meshes.flat, model: multiply(frame, place(x - HALF, 0.3, z - HALF, 0, w, 1, d)), paint, glow: 1, alpha });
+      for (const q of Draw.parts.sensors(ap, geo.legs[A])) {
+        const paint = q.on ? Draw.parts.SENSOR_ON : '#cbd5e1', alpha = q.on ? 1 : 0.45, e = q.on ? 2.4 : 1.2;
+        put(q.x, q.y, q.w, e, paint, alpha);
+        put(q.x, q.y + q.h - e, q.w, e, paint, alpha);
+        put(q.x, q.y, e, q.h, paint, alpha);
+        put(q.x + q.w - e, q.y, e, q.h, paint, alpha);
+        if (q.on) put(q.x, q.y, q.w, q.h, paint, 0.4);
+      }
+    }
+    return out;
+  }
+
+  // After dark every car has its headlights on, with a pool of light in front
+  function listHeadlights(cars) {
+    const lamps = [], pools = [];
+    for (const it of cars) {
+      if (it.mesh !== engine.meshes.sedan && it.mesh !== engine.meshes.suv) continue;
+      lamps.push({ mesh: engine.meshes.headlamp, model: it.model, paint: '#fff6d6', glow: 1 });
+      pools.push({ mesh: engine.meshes.flat, model: multiply(it.model, place(-8, 0.35, 1, 0, 16, 1, 36)), paint: '#ffe9a8', glow: 1, alpha: 0.2 });
+    }
+    return { lamps, pools };
+  }
+
   function listSignals(view, geo, blinkOn) {
     const out = [];
     const ROWS = [['red', 1.5], ['yellow', -4.5], ['green', -10.5]]; // height from the arm
@@ -204,11 +235,15 @@ const Draw3D = (function () {
     }
     const blinkOn = Math.floor(sim.time * 2) % 2 === 0;
     const signals = listSignals(view, geo, blinkOn);
+    const cars = listCars(sim, geo);
+    const night = view.night || 0;
+    const lights = night > 0.4 ? listHeadlights(cars) : { lamps: [], pools: [] };
     const isFlat = (it) => it.mesh === engine.meshes.flat;
     engine.render({
       half: [HALF, HALF], camera: camera.update(1), road: true, solid: scene.solid, tall: scene.tall,
-      flats: signals.filter(isFlat),
-      items: [...listCars(sim, geo), ...listPeople(sim, geo), ...signals.filter((it) => !isFlat(it))],
+      night,
+      flats: [...lights.pools, ...(view.actuated ? listSensors(sim, geo) : []), ...signals.filter(isFlat)],
+      items: [...cars, ...lights.lamps, ...listPeople(sim, geo), ...signals.filter((it) => !isFlat(it))],
     });
 
     // Labels, on the see-through canvas on top

@@ -263,19 +263,21 @@ const Scene3D = (function () {
     uniform float uMiddle;  // x of the scene's middle
     uniform float uGlow;    // 1 = a lit lamp: full color, no shading
     uniform float uAlpha;   // below 1 = see-through
+    uniform float uNight;   // 0 = daylight, 1 = dark
     uniform float uShadow;  // 1 = we are painting a shadow
     uniform float uGround;  // 1 = use the painted road picture
     uniform sampler2D uRoad;
     void main() {
       // Nothing shows past the edge of the scene, so cars slide in and out neatly.
       if (abs(vWorld.x - uMiddle) > uHalf.x + 0.05 || abs(vWorld.z) > uHalf.y + 0.05) discard;
-      if (uShadow > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.26); return; }
+      if (uShadow > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.26 * (1.0 - 0.8 * uNight)); return; }
       vec3 base = mix(vColor.rgb, uPaint, vColor.a);
       if (uGround > 0.5) base = texture2D(uRoad, vWorld.xz / (2.0 * uHalf) + 0.5).rgb;
       vec3 n = normalize(vNormal);
       float sun = max(dot(n, uSun), 0.0);
       float sky = 0.5 + 0.5 * n.y;
       vec3 lit = base * (vec3(0.40, 0.43, 0.50) + 0.20 * sky + vec3(0.58, 0.55, 0.48) * sun);
+      lit *= mix(vec3(1.0), vec3(0.52, 0.58, 0.80), uNight);
       gl_FragColor = vec4(mix(lit, base, uGlow), uAlpha);
     }`;
 
@@ -303,7 +305,7 @@ const Scene3D = (function () {
     }
     gl.useProgram(program);
     const loc = {};
-    for (const name of ['uModel', 'uCamera', 'uPaint', 'uSun', 'uHalf', 'uMiddle', 'uGlow', 'uAlpha', 'uShadow', 'uGround', 'uRoad']) loc[name] = gl.getUniformLocation(program, name);
+    for (const name of ['uModel', 'uCamera', 'uPaint', 'uSun', 'uHalf', 'uMiddle', 'uGlow', 'uAlpha', 'uNight', 'uShadow', 'uGround', 'uRoad']) loc[name] = gl.getUniformLocation(program, name);
     for (const name of ['aPos', 'aNormal', 'aColor']) {
       loc[name] = gl.getAttribLocation(program, name);
       gl.enableVertexAttribArray(loc[name]);
@@ -359,6 +361,7 @@ const Scene3D = (function () {
       sedan: upload(sedan()),
       suv: upload(suv()),
       tail: make((m) => m.box(-7, 4.4, -CAR_LEN - 0.3, -3.8, 6, -CAR_LEN + 0.4, 'paint').box(3.8, 4.4, -CAR_LEN - 0.3, 7, 6, -CAR_LEN + 0.4, 'paint')),
+      headlamp: make((m) => m.box(-7, 3.6, -0.4, -4, 5.4, 0.5, 'paint').box(4, 3.6, -0.4, 7, 5.4, 0.5, 'paint')),
       // Turn signal on the +x (driver's left) side; mirrored for right turns
       blinker: make((m) => m.box(6.6, 3.9, -1.6, 7.9, 5.3, 0.4, 'paint').box(6.6, 3.9, -CAR_LEN - 0.4, 7.9, 5.3, -CAR_LEN + 1.2, 'paint')),
       body: make((m) => m.bar([0, 4.4, 0], [0, 8.6, 0], 1.7, 1.3, 'paint', 8).ball([0, 10.1, 0], 1.45, '#e0ac85', 8)),
@@ -375,6 +378,7 @@ const Scene3D = (function () {
      * Draw one frame. `scene` holds:
      *   half: [x, z] half-size of the scene     camera: the camera matrix
      *   middle: x of the scene's middle (0 if left out)
+     *   night: 0 = daylight ... 1 = dark (0 if left out)
      *   road: true to use the picture from setRoad on the ground
      *   solid, tall: fixed meshes (tall ones cast shadows)
      *   flats: items painted on the road (alpha below 1 = see-through)
@@ -387,6 +391,7 @@ const Scene3D = (function () {
       gl.uniformMatrix4fv(loc.uCamera, false, scene.camera);
       gl.uniform2f(loc.uHalf, scene.half[0], scene.half[1]);
       gl.uniform1f(loc.uMiddle, scene.middle || 0);
+      gl.uniform1f(loc.uNight, scene.night || 0);
 
       // 1. The ground and what's painted on it
       if (scene.road) {

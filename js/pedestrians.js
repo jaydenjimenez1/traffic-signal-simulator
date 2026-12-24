@@ -209,6 +209,12 @@ const Peds = (function () {
     return sim.peds.crosswalks[id].people.some((p) => p.start === null && p.arrive <= t);
   }
 
+  // When did the first person still waiting push the button? (Infinity: nobody)
+  function firstCall(sim, id) {
+    if (!sim.peds) return Infinity;
+    return sim.peds.crosswalks[id].people.reduce((t, p) => (p.start === null ? Math.min(t, p.arrive) : t), Infinity);
+  }
+
   // People step off the curb at the first WALK at or after they arrive.
   function advance(sim, newTime) {
     if (!sim.peds) return;
@@ -248,7 +254,7 @@ const Peds = (function () {
   return {
     LANE_FT, SETBACK_FT, VEH_LEN_FT, PRT, DECEL, GRAV, MPH_TO_FPS, MIN_BUFFER, CROSSWALKS, crosswalkOfPhase,
     roundUp, yellowTime, allRedTime, roadWidth, iteChange, pedTiming, pedDelay, pedLOS,
-    enabled, createPedSim, resetStats, volumeChanged, generate, hasCall, advance, signalAt, walkWindows,
+    enabled, createPedSim, resetStats, volumeChanged, generate, hasCall, firstCall, advance, signalAt, walkWindows,
   };
 })();
 

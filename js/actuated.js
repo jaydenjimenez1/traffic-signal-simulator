@@ -14,6 +14,12 @@
  *   Recall:                through phases run every cycle (at least G_min),
  *                          even with nobody waiting ("minimum recall").
  *
+ * REST IN GREEN (Stage 19, settings.rest = true): how most real sensor lights
+ * work. The busier street keeps its green for as long as nobody else is
+ * waiting. The first car (or push button) at a red is a CALL. It starts a
+ * countdown: the green ends as soon as no car crosses for PT seconds, and at
+ * the latest G_max seconds after the call.
+ *
  * Rings and barriers work as in Stage 8. When the last phase of a ring is
  * done, it stays green ("rests") until the other ring is done too, then both
  * cross the barrier together.
@@ -163,10 +169,13 @@ const Actuated = (function () {
    *   step(t)          — make that change (end a green, start the next phase…)
    *   actuate(p, t)    — a vehicle crossed a detector of phase p at time t
    */
+  const LEFT_CALL_DELAY = 15; // s, for a left-turner who may also turn in a gap
   function createController(sim) {
     const s = sim.settings;
     const ctrl = {
       barrier: 1,
+      next: 2,              // the barrier after this one
+      now: 0,               // the latest moment handled so far
       barrierStart: 0,
       cycleStart: 0,
       windows: {},
@@ -188,6 +197,75 @@ const Actuated = (function () {
       const ap = approachSim(ph.approach);
       const lane = ap.lanes[0]; // the left-turn lane
       return lane.vehicles.some((v) => v.move === 'L' && v.depart === null && v.arrive <= t);
+    }
+
+    /* ---------- Rest in green (Stage 19) ---------- */
+
+    // The busier street is the "main street": the light goes back to it when
+    // the side street is done, and rests there.
+    function mainBarrier() {
+      const v = (ids) => ids.reduce((n, id) => n + s.demand[id].L + s.demand[id].T + s.demand[id].R, 0);
+      return v(['N', 'S']) >= v(['E', 'W']) ? 1 : 2;
+    }
+
+    // When did someone start waiting for phase p? Infinity if nobody is.
+    // (Cars already on their way have an arrival time a few seconds ahead.)
+    function firstWaiting(p) {
+      const ph = Signal.PHASES[p];
+      const ap = approachSim(ph.approach);
+      const mode = Signal.leftMode(s, ph.approach);
+      const head = (lane) => { const v = lane.vehicles.find((x) => x.depart === null); return v ? v.arrive : Infinity; };
+      // With a flashing yellow arrow a left-turner may still find a gap, so
+      // their call only counts after a while (a "delay" detector).
+      if (ph.move === 'L') return head(ap.lanes[0]) + (mode === 'protperm' ? LEFT_CALL_DELAY : 0);
+      const lanes = mode === 'permitted' ? ap.lanes : ap.lanes.slice(1);
+      const cw = typeof Peds !== 'undefined' && sim.peds ? Peds.crosswalkOfPhase(p) : null;
+      return Math.min(cw ? Peds.firstCall(sim, cw.id) : Infinity, ...lanes.map(head));
+    }
+
+    const barrierCall = (b) => Math.min(...[1, 2].flatMap((ring) => Signal.ringSequence(s, ring, b).map(firstWaiting)));
+
+    // The first call that the greens showing now can't serve.
+    function conflictTime() {
+      const other = 3 - ctrl.barrier;
+      if (other === mainBarrier()) return ctrl.barrierStart; // the main street always wants its green back
+      let c = barrierCall(other);
+      for (const ring of ctrl.rings) {
+        ring.seq.forEach((p, k) => {
+          if (k < ring.idx || (k > ring.idx && Signal.PHASES[p].move === 'L')) c = Math.min(c, firstWaiting(p));
+        });
+      }
+      return c;
+    }
+
+    const rests = (ring) => !!s.rest && Signal.PHASES[ring.phase].move === 'T';
+
+    // The countdown: the latest moment this green can end.
+    function latestEnd(ring) {
+      if (!rests(ring)) return ring.maxEnd;
+      const call = Math.max(conflictTime(), ring.greenStart);
+      return Math.max(ring.minEnd, call + s.timing[ring.phase].green);
+    }
+
+    // Resting with nobody else waiting, and someone pushes the button for the
+    // crosswalk beside this green: show WALK again without a red.
+    function walkAgainTime(ring) {
+      if (ring.interval !== 'green' || !rests(ring) || !sim.peds) return Infinity;
+      const cw = Peds.crosswalkOfPhase(ring.phase);
+      if (!cw) return Infinity;
+      const t = Math.max(Peds.firstCall(sim, cw.id), ring.greenStart, ring.ped ? ring.ped.fdwEnd : 0);
+      return t < conflictTime() ? t : Infinity;
+    }
+
+    function giveWalk(ring, t) {
+      const cw = Peds.crosswalkOfPhase(ring.phase);
+      const pt = Peds.pedTiming(s)[cw.id];
+      const w = { open: t, close: t + s.peds.walk, fdwEnd: t + s.peds.walk + pt.FDW };
+      ctrl.pedWindows[cw.id].push(w);
+      ring.ped = w;
+      ring.minEnd = Math.max(ring.minEnd, t + pt.Gped);
+      ring.maxEnd = Math.max(ring.maxEnd, t + pt.Gped);
+      ctrl.stats.phases[ring.phase].pedCalls++;
     }
 
     function startBarrier(t, b) {
@@ -234,15 +312,7 @@ const Actuated = (function () {
       // now, then flashing DON'T WALK. The green lasts at least G_ped, even past
       // the maximum green (pedestrian timing is never cut short).
       const cw = typeof Peds !== 'undefined' && sim.peds ? Peds.crosswalkOfPhase(p) : null;
-      if (cw && Peds.hasCall(sim, cw.id, t)) {
-        const pt = Peds.pedTiming(s)[cw.id];
-        const w = { open: t, close: t + s.peds.walk, fdwEnd: t + s.peds.walk + pt.FDW };
-        ctrl.pedWindows[cw.id].push(w);
-        ring.ped = w;
-        ring.minEnd = Math.max(ring.minEnd, t + pt.Gped);
-        ring.maxEnd = Math.max(ring.maxEnd, t + pt.Gped);
-        ctrl.stats.phases[p].pedCalls++;
-      }
+      if (cw && Peds.hasCall(sim, cw.id, t)) giveWalk(ring, t);
       const w = { open: t + s.startupLost, close: Infinity, end: Infinity, protected: ph.move === 'L', phase: p };
       ring.window = w;
       const lists = ctrl.windows[ph.approach];
@@ -258,7 +328,9 @@ const Actuated = (function () {
 
     // When will this ring's green gap out or max out, if nothing else crosses?
     function greenEndTime(ring) {
-      return Math.min(ring.maxEnd, Math.max(ring.minEnd, ring.lastAct + s.passageTime));
+      const quiet = Math.max(ring.minEnd, ring.lastAct + s.passageTime);
+      if (!rests(ring)) return Math.min(ring.maxEnd, quiet);
+      return Math.min(latestEnd(ring), Math.max(quiet, conflictTime())); // no call: never
     }
 
     function ringEventTime(ring) {
@@ -269,7 +341,13 @@ const Actuated = (function () {
     }
 
     function nextEventTime() {
-      return Math.min(...ctrl.rings.map(ringEventTime));
+      let next = Math.min(...ctrl.rings.map(ringEventTime));
+      if (s.rest) {
+        next = Math.min(next, ...ctrl.rings.map(walkAgainTime));
+        if (ctrl.rings.every((r) => r.interval === 'green' && r.ready)) next = Math.min(next, conflictTime());
+        next = Math.max(next, sim.time, ctrl.now); // never in the past
+      }
+      return next;
     }
 
     function endHistory(ring, t) {
@@ -313,13 +391,17 @@ const Actuated = (function () {
     }
 
     function step(t) {
+      ctrl.now = Math.max(ctrl.now, t);
       for (const ring of ctrl.rings) {
+        if (s.rest && walkAgainTime(ring) <= t + 1e-9) giveWalk(ring, t);
         if (ringEventTime(ring) > t + 1e-9) continue;
         if (ring.interval === 'green') {
           // Max-out if the gap timer (or the minimum) would have run past the maximum.
-          ring.reason = Math.max(ring.minEnd, ring.lastAct + s.passageTime) >= ring.maxEnd - 1e-9 ? 'max' : 'gap';
+          const latest = latestEnd(ring);
+          ring.reason = Math.max(ring.minEnd, ring.lastAct + s.passageTime) >= latest - 1e-9 ? 'max' : 'gap';
           // Kept green past G_max only because pedestrians needed the time: 'ped'.
-          if (ring.ped && t > ring.greenStart + s.timing[ring.phase].green + 1e-9) ring.reason = 'ped';
+          if (ring.ped && !rests(ring) && t > ring.greenStart + s.timing[ring.phase].green + 1e-9) ring.reason = 'ped';
+          if (ring.ped && rests(ring) && t > conflictTime() + s.timing[ring.phase].green + 1e-9) ring.reason = 'ped';
           const next = nextWithCall(ring, ring.idx, t);
           if (next !== null) { ring.nextIdx = next; terminate(ring, t); }
           else ring.ready = true; // last phase of the ring: rest in green
@@ -334,8 +416,13 @@ const Actuated = (function () {
           else { ring.interval = 'done'; ring.start = t; }
         }
       }
-      if (ctrl.rings.every((r) => r.interval === 'green' && r.ready)) crossBarrier(t);
-      if (ctrl.rings.every((r) => r.interval === 'done')) startBarrier(t, 3 - ctrl.barrier);
+      if (ctrl.rings.every((r) => r.interval === 'green' && r.ready) && (!s.rest || conflictTime() <= t + 1e-9)) {
+        // Resting: if only a left-turner on this same street is waiting, run this street again.
+        const other = 3 - ctrl.barrier;
+        ctrl.next = !s.rest || other === mainBarrier() || barrierCall(other) <= t + 1e-9 ? other : ctrl.barrier;
+        crossBarrier(t);
+      }
+      if (ctrl.rings.every((r) => r.interval === 'done')) startBarrier(t, ctrl.next);
       // Keep the history short (about the last 10 minutes)
       if (ctrl.history.length > 400) ctrl.history.splice(0, ctrl.history.length - 300);
     }
@@ -344,8 +431,44 @@ const Actuated = (function () {
     function actuate(p, t) {
       const ring = ctrl.rings.find((r) => r.phase === p && r.interval === 'green');
       if (!ring) return;
+      ctrl.now = Math.max(ctrl.now, t);
       ring.lastAct = Math.max(ring.lastAct, t);
       ctrl.stats.phases[p].actuations++;
+    }
+
+    /*
+     * The longest side A could still have to wait for its (straight) green, in
+     * seconds: every green ahead of it runs to its limit. Usually it comes
+     * sooner. 0 = green now, null = nothing has started the countdown.
+     */
+    function longestWait(A, t) {
+      const p = Number(Object.keys(Signal.PHASES).find((k) => Signal.PHASES[k].approach === A && Signal.PHASES[k].move === 'T'));
+      const change = (q) => s.timing[q].yellow + s.timing[q].allRed;
+      const full = (q) => s.timing[q].green + change(q);
+      const waits = ctrl.rings.map((ring) => {
+        if (ring.phase === p && ring.interval === 'green') return { hit: 0 };
+        let left = 0;
+        if (ring.interval === 'green') left = (ring.ready ? 0 : Math.max(0, latestEnd(ring) - t)) + change(ring.phase);
+        else if (ring.interval === 'yellow') left = ring.start + change(ring.phase) - t;
+        else if (ring.interval === 'allRed') left = ring.start + s.timing[ring.phase].allRed - t;
+        // Phases still to come in this ring before the barrier
+        const from = ring.interval === 'done' || ring.ready ? ring.seq.length : ring.interval === 'green' ? ring.idx + 1 : ring.nextIdx === null ? ring.seq.length : ring.nextIdx;
+        for (let k = from; k < ring.seq.length; k++) {
+          if (ring.seq[k] === p) return { hit: left };
+          if (hasCall(ring.seq[k], t)) left += full(ring.seq[k]);
+        }
+        return { left };
+      });
+      const hit = waits.find((w) => w.hit !== undefined);
+      let wait;
+      if (hit) wait = hit.hit;
+      else {
+        wait = Math.max(...waits.map((w) => w.left));
+        const ph = [1, 2].map((r) => Signal.ringSequence(s, r, 3 - ctrl.barrier)).find((seq) => seq.includes(p));
+        if (!ph) return null; // its turn on this street has just passed
+        for (const q of ph.slice(0, ph.indexOf(p))) if (hasCall(q, t)) wait += full(q);
+      }
+      return Number.isFinite(wait) ? wait : null;
     }
 
     // What each ring is showing right now (for the drawing and the status box).
@@ -360,6 +483,9 @@ const Actuated = (function () {
         actuated: true,
         barrier: ctrl.barrier,
         timeInCycle: t - ctrl.cycleStart,
+        rest: !!s.rest,
+        callAt: s.rest ? conflictTime() : null, // when the countdown started (in the future or Infinity: it hasn't)
+        toGreen: Object.fromEntries(Signal.APPROACHES.map((a) => [a.id, longestWait(a.id, t)])),
         rings: ctrl.rings.map((r) => {
           const tm = r.phase ? s.timing[r.phase] : null;
           const elapsed = t - r.start;
@@ -371,7 +497,7 @@ const Actuated = (function () {
             phase: r.phase, interval, elapsed, remaining, ready: r.ready,
             minLeft: r.interval === 'green' ? Math.max(0, r.minEnd - t) : 0,
             gapLeft: r.interval === 'green' ? Math.max(0, r.lastAct + s.passageTime - t) : 0,
-            maxLeft: r.interval === 'green' ? Math.max(0, r.maxEnd - t) : 0,
+            maxLeft: r.interval === 'green' ? Math.max(0, latestEnd(r) - t) : 0,
           };
         }),
         indications,

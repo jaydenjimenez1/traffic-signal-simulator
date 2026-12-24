@@ -15,7 +15,8 @@
       5: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  6: { green: 30, minGreen: 10, yellow: 4, allRed: 2 },
       7: { green: 8, minGreen: 5, yellow: 3, allRed: 1 },  8: { green: 25, minGreen: 10, yellow: 4, allRed: 2 },
     },
-    control: 'fixed',   // 'fixed' or 'actuated' (Stage 9)
+    control: 'actuated', // 'fixed' or 'actuated' (Stage 9)
+    rest: true,          // sensors: stay green until someone else is waiting (Stage 19)
     passageTime: 3,     // PT, s (actuated)
     // How each approach's left turn is controlled: 'permitted', 'protected'
     // or 'protperm' (protected + permitted); lag = arrow after the through green.
@@ -137,10 +138,11 @@
     // Put the value where it belongs, based on the input's data-* attributes.
     if (input.dataset.phase !== undefined) {
       settings.timing[Number(input.dataset.phase)][input.dataset.field] = value;
+      if (input.dataset.field === 'green') keepMyTiming();
     } else if (input.dataset.approach !== undefined) {
-      settings.demand[input.dataset.approach][input.dataset.move] = value;
       baseDemand[input.dataset.approach][input.dataset.move] = value / trafficLevel; // keep the slider in step
-      Traffic.volumeChanged(state.sim, input.dataset.approach, input.dataset.move);
+      applyDemand();
+      day.plan = null; // the clock's plans depend on the traffic: work them out again
     } else if (input.dataset.setting !== undefined) {
       settings[input.dataset.setting] = value;
     } else if (input.dataset.pedsetting !== undefined) {
@@ -190,6 +192,8 @@
   document.querySelectorAll('select[data-lanes]').forEach((select) => {
     select.addEventListener('change', () => {
       settings.demand[select.dataset.lanes].lanes = Number(select.value);
+      baseDemand[select.dataset.lanes].lanes = Number(select.value);
+      day.plan = null;
       restartSimulation();
       settingsChanged();
       markSuggestionStale();
@@ -243,12 +247,21 @@
     settings.control = el('controlMode').value;
     document.body.classList.toggle('actuated', Traffic.isActuated(settings));
     el('suggestBtn').disabled = Traffic.isActuated(settings); // Webster is for fixed-time
+    day.plan = null;
+    updateDayPlan(true); // the simulation restarts anyway, so switch at once
     restartSimulation();
     settingsChanged();
     markSuggestionStale();
   });
   el('compareControlBtn').addEventListener('click', () => {
-    const fixed = evaluatePlan(settings.timing, 'fixed');
+    // With the clock's plans on, the timer gets its own best plan for this time of
+    // day, not the sensor light's longest greens.
+    const timer = JSON.parse(JSON.stringify(settings.timing));
+    if (day.on && day.plans) {
+      const greens = Daytime.planGreens({ ...settings, control: 'fixed' }, typedDemand(), Daytime.periodAt(day.hour));
+      for (const p of Object.keys(greens)) timer[p].green = greens[p];
+    }
+    const fixed = evaluatePlan(timer, 'fixed');
     const act = evaluatePlan(settings.timing, 'actuated');
     renderComparison(fixed, act, 'controlCompare', 'fixed → actuated');
   });
@@ -340,19 +353,236 @@
   levelSlider.addEventListener('input', () => {
     trafficLevel = Number(levelSlider.value) / 100;
     el('trafficLevelOut').textContent = `${levelSlider.value}%`;
-    for (const id of Object.keys(baseDemand)) {
+    const typed = typedDemand();
+    for (const id of Object.keys(typed)) {
       for (const m of ['L', 'T', 'R']) {
-        const v = Math.round(baseDemand[id][m] * trafficLevel);
-        settings.demand[id][m] = v;
         const input = document.querySelector(`input[data-approach="${id}"][data-move="${m}"]`);
-        input.value = v;
+        input.value = typed[id][m];
         input.classList.remove('invalid');
-        Traffic.volumeChanged(state.sim, id, m);
       }
     }
+    applyDemand();
+    day.plan = null;
     settingsChanged();
     markSuggestionStale();
   });
+
+  // The volumes in the table: what you typed × the slider.
+  function typedDemand() {
+    const out = {};
+    for (const id of Object.keys(baseDemand)) {
+      out[id] = { lanes: baseDemand[id].lanes };
+      for (const m of ['L', 'T', 'R']) out[id][m] = Math.round(baseDemand[id][m] * trafficLevel);
+    }
+    return out;
+  }
+
+  // Put the right volumes on the road: the table's, or with the day clock on,
+  // the share of them that belongs to this time of day.
+  function applyDemand() {
+    const typed = typedDemand();
+    const now = day.on ? Daytime.demandAt(typed, day.hour) : typed;
+    for (const id of Object.keys(now)) {
+      for (const m of ['L', 'T', 'R']) {
+        if (settings.demand[id][m] === now[id][m]) continue;
+        settings.demand[id][m] = now[id][m];
+        Traffic.volumeChanged(state.sim, id, m);
+      }
+    }
+  }
+
+  // ---------- Time of day (Stage 19) ----------
+  // The day clock runs faster than the cars, or a day would take 24 hours.
+  // `rate` = seconds of the day per second of traffic.
+  const day = {
+    on: true, hour: 7.5, rate: 60,
+    plans: true,      // the clock picks the light's timing
+    plan: null,       // the plan running now: a period from Daytime.PERIODS
+    waiting: null,    // a plan waiting for a safe moment to take over (plain timer)
+    mine: null,       // your own greens, to go back to
+    step: -1,         // which quarter hour the volumes belong to
+  };
+
+  // Run by the animation loop with the traffic seconds that just passed.
+  function runDay(simDt) {
+    if (!day.on) return;
+    day.hour = (day.hour + (simDt * day.rate) / 3600) % 24;
+    if (Math.floor(day.hour * 4) !== day.step) dayMoved();
+    else if (day.waiting) updateDayPlan(false);
+  }
+
+  // A new quarter hour, or you moved the slider: new volumes, maybe a new plan.
+  function dayMoved() {
+    day.step = Math.floor(day.hour * 4);
+    applyDemand();
+    if (updateDayPlan(false)) return; // that refreshed everything
+    analyze();
+    renderFormulas();
+    renderLevelNote();
+    renderPedTables();
+    markSuggestionStale();
+  }
+
+  /*
+   * Start the plan for this time of day, if it isn't running yet. Sensors only
+   * read their limits when a green starts or ends, so they can change any time.
+   * A plain timer could jump from green to red, so it waits until the old and
+   * the new plan show exactly the same lights. Returns true if it switched.
+   */
+  function updateDayPlan(now) {
+    if (!day.on || !day.plans) return false;
+    const period = Daytime.periodAt(day.hour);
+    if (day.plan === period) { day.waiting = null; return false; }
+    if (!day.mine) day.mine = greensOf(settings.timing);
+    if (!day.waiting || day.waiting.period !== period || day.plan === null) {
+      day.waiting = { period, greens: Daytime.planGreens(settings, typedDemand(), period) };
+    }
+    if (!now && day.plan && !Traffic.isActuated(settings) && !sameLights(day.waiting.greens)) return false;
+    const greens = day.waiting.greens;
+    day.plan = period;
+    day.waiting = null;
+    setGreens(greens);
+    return true;
+  }
+
+  // Would the light look just the same right now under these greens?
+  function sameLights(greens) {
+    const timing = JSON.parse(JSON.stringify(settings.timing));
+    for (const p of Object.keys(greens)) timing[p].green = greens[p];
+    const s2 = { ...settings, timing };
+    const other = { ...state.sim, settings: s2, plan: Signal.buildPlan(s2) };
+    const a = Traffic.signalView(state.sim, state.t), b = Traffic.signalView(other, state.t);
+    const look = (v) => JSON.stringify([v.indications, v.peds, v.rings.map((r) => [r.phase, r.interval])]);
+    return look(a) === look(b) && b.rings.every((r) => r.interval === 'green' && r.remaining > 5);
+  }
+
+  // You set a green yourself: the clock stops changing the timing.
+  function keepMyTiming() {
+    day.plans = false;
+    day.plan = day.waiting = day.mine = null;
+    el('dayPlans').checked = false;
+    renderDay();
+  }
+  function backToMyTiming() {
+    const mine = day.mine;
+    day.plan = day.waiting = day.mine = null;
+    if (mine) setGreens(mine);
+  }
+
+  el('dayOn').addEventListener('change', () => {
+    day.on = el('dayOn').checked;
+    el('dayBody').hidden = el('dayDemandNote').hidden = !day.on;
+    if (!day.on) backToMyTiming();
+    applyDemand();
+    updateDayPlan(false);
+    settingsChanged();
+    renderDay();
+  });
+  el('dayPlans').addEventListener('change', () => {
+    day.plans = el('dayPlans').checked;
+    if (day.plans) updateDayPlan(false); else backToMyTiming();
+    renderDay();
+  });
+  el('dayRate').addEventListener('change', () => { day.rate = Number(el('dayRate').value); });
+  function goToHour(hour) {
+    day.hour = hour;
+    dayMoved();
+    Traffic.resetStats(state.sim); // the old numbers belong to another time of day
+    renderPerformance();
+    renderDay();
+  }
+  el('dayHour').addEventListener('input', () => goToHour(Number(el('dayHour').value)));
+  for (const b of document.querySelectorAll('[data-hour]')) b.addEventListener('click', () => goToHour(Number(b.dataset.hour)));
+
+  // The clock, the chart of the whole day, and which plan is running
+  const perHour = (n) => Math.round(n).toLocaleString('en-US');
+  function renderDay() {
+    if (!day.on) return;
+    const period = Daytime.periodAt(day.hour);
+    el('dayClock').textContent = Daytime.clock(day.hour);
+    el('dayNow').textContent = `${period.name} · ${perHour(Daytime.total(settings.demand))} cars an hour`;
+    if (document.activeElement !== el('dayHour') || day.rate) el('dayHour').value = day.hour;
+    el('dayHour').setAttribute('aria-valuetext', Daytime.clock(day.hour));
+    renderDayChart();
+
+    const act = Traffic.isActuated(settings);
+    let note;
+    if (!day.plans) note = 'The light keeps the timing you set below, all day long.';
+    else {
+      const p = day.plan || period;
+      note = `Running the <b>${p.name}</b> plan (${Daytime.clock(p.from)} to ${Daytime.clock(p.to)}): ${act ? 'at most ' : ''}${settings.timing[2].green} s of green for the north–south street and ${act ? 'at most ' : ''}${settings.timing[4].green} s for the east–west street.`;
+      if (day.waiting) note += ` The <b>${day.waiting.period.name}</b> plan takes over as soon as it can without cutting a green short.`;
+    }
+    if (el('dayPlanNote').innerHTML !== note) el('dayPlanNote').innerHTML = note;
+  }
+
+  const DAY_W = 480, DAY_H = 92, DAY_TOP = 8, DAY_BASE = 72;
+  let dayTotals = [], dayKey = '';
+  function renderDayChart() {
+    const typed = typedDemand();
+    const key = JSON.stringify(typed);
+    if (key !== dayKey) { // the curve only changes when the volumes do
+      dayKey = key;
+      dayTotals = [];
+      for (let q = 0; q <= 96; q++) dayTotals.push(Daytime.total(Daytime.demandAt(typed, q / 4)));
+      const top = Math.max(1, ...dayTotals);
+      const pts = dayTotals.map((v, q) => `${(q / 96) * DAY_W},${(DAY_BASE - (v / top) * (DAY_BASE - DAY_TOP)).toFixed(1)}`);
+      el('dayChart').innerHTML = `<svg viewBox="0 0 ${DAY_W} ${DAY_H}" role="img" aria-label="Cars per hour through the day: quiet at night, with a morning and an evening rush hour">
+        ${Daytime.PERIODS.flatMap((p) => [p.from]).map((h) => `<line x1="${h * 20}" x2="${h * 20}" y1="${DAY_TOP}" y2="${DAY_BASE}" class="plan-line"/>`).join('')}
+        <polygon points="0,${DAY_BASE} ${pts.join(' ')} ${DAY_W},${DAY_BASE}" class="area"/><polyline points="${pts.join(' ')}" class="line"/>
+        <line x1="0" x2="${DAY_W}" y1="${DAY_BASE}" y2="${DAY_BASE}" class="base"/>
+        ${[[0, '12 AM', 'start'], [6, '6 AM', 'middle'], [12, 'Noon', 'middle'], [18, '6 PM', 'middle'], [24, '12 AM', 'end']].map(([h, text, a]) => `<text x="${h * 20}" y="88" text-anchor="${a}">${text}</text>`).join('')}
+        <line id="dayCursor" y1="2" y2="${DAY_BASE}" class="now"/><circle id="dayDot" r="5" class="dot"/></svg><div class="tp-tip" id="dayTip" hidden></div>`;
+    }
+    const x = day.hour * 20, top = Math.max(1, ...dayTotals);
+    const v = Daytime.total(Daytime.demandAt(typed, day.hour));
+    el('dayCursor').setAttribute('x1', x);
+    el('dayCursor').setAttribute('x2', x);
+    el('dayDot').setAttribute('cx', x);
+    el('dayDot').setAttribute('cy', DAY_BASE - (v / top) * (DAY_BASE - DAY_TOP));
+  }
+  const chartHour = (event) => {
+    const box = el('dayChart').getBoundingClientRect();
+    return Math.min(23.75, Math.max(0, Math.round(((event.clientX - box.left) / box.width) * 96) / 4));
+  };
+  el('dayChart').addEventListener('click', (event) => goToHour(chartHour(event)));
+  el('dayChart').addEventListener('pointermove', (event) => {
+    const h = chartHour(event), tip = el('dayTip');
+    tip.hidden = false;
+    tip.innerHTML = `${Daytime.clock(h)} · <b>${perHour(dayTotals[h * 4])}</b> cars an hour`;
+    const w = el('dayChart').clientWidth;
+    tip.style.left = `${Math.min(w - tip.offsetWidth, Math.max(0, (h / 24) * w - tip.offsetWidth / 2))}px`;
+  });
+  el('dayChart').addEventListener('pointerleave', () => { el('dayTip').hidden = true; });
+
+  el('restOn').addEventListener('change', () => {
+    settings.rest = el('restOn').checked;
+    restartSimulation();
+    settingsChanged();
+  });
+
+  // One plain sentence under the picture: what the light is waiting for.
+  function renderNowLine(view) {
+    const streets = { 1: 'north–south', 2: 'east–west' };
+    const mine = streets[view.barrier], other = streets[3 - view.barrier];
+    const greens = view.rings.filter((r) => r.interval === 'green');
+    const queue = (id) => Traffic.queueLength(state.sim.approaches.find((a) => a.approach.id === id), state.t);
+    const next = ['N', 'E', 'S', 'W'].filter((id) => view.indications[id].ball === 'red' && view.toGreen[id] && queue(id) > 0)
+      .sort((a, b) => view.toGreen[a] - view.toGreen[b])[0];
+    let text;
+    if (!greens.length) text = `The light is changing. ${next ? `The ${SIDE[next].toLowerCase()} side goes next.` : ''}`;
+    else if (!view.actuated) {
+      text = next ? `Plain timer: the ${SIDE[next].toLowerCase()} side has to wait ${Math.ceil(view.toGreen[next])} s, even if nobody is on the ${mine} street.`
+        : `Plain timer: the ${mine} street has the green, whether or not anyone is there.`;
+    } else if (view.rest && !(view.callAt <= state.t)) text = `Nobody else is waiting, so the ${mine} street stays green.`;
+    else {
+      const gap = Math.max(...greens.filter((r) => !r.ready).map((r) => Math.max(r.gapLeft, r.minLeft)), 0);
+      text = next ? `The sensor sees a car on the ${SIDE[next].toLowerCase()} side. It gets green in under ${Math.ceil(view.toGreen[next])} s, sooner if the ${mine} street goes quiet${gap > 0 ? ` (${Math.ceil(gap)} s to go)` : ''}.`
+        : view.rest && ['N', 'E', 'S', 'W'].some((id) => view.peds[id] === 'dw' && Peds.hasCall(state.sim, id, state.t)) ? `Someone pushed the walk button. They can cross once the ${mine} street stops.`
+        : `The light goes back to the ${other} street as soon as the ${mine} street goes quiet.`;
+    }
+    if (el('nowLine').textContent !== text) el('nowLine').textContent = text;
+  }
 
   function renderLevelNote() {
     if (Traffic.isActuated(settings)) {
@@ -435,6 +665,7 @@
     if (!btn || !throughputResult) return;
     const x = throughputResult.options[Number(btn.dataset.tpApply)];
     const name = x.name;
+    keepMyTiming();
     setGreens(greensOf(x.timing)); // runs settingsChanged → re-runs this card
     markSuggestionStale();
     el('tpStatus').textContent = `Applied “${name}”. The live simulation is now running it, and its stats have restarted.`;
@@ -649,6 +880,7 @@
       if (c.G < c.Gped - 1e-9) {
         // Raise the green (without the barrier extension) enough that the displayed green fits G_ped.
         const extra = Math.ceil(c.Gped - c.G - 1e-9);
+        if (day.plans) keepMyTiming();
         settings.timing[c.phase].green += extra;
         changed.push(`${plainPhase(c.phase)} → ${fmt(settings.timing[c.phase].green)} s`);
       }
@@ -728,7 +960,7 @@
     el('actStats').innerHTML = html + '</tbody>';
     const st = ctrl.stats;
     el('actCycle').textContent = st.cycles
-      ? `One full round of the light has taken ${(st.cycleTotal / st.cycles).toFixed(1)} s on average over ${st.cycles} round${st.cycles === 1 ? '' : 's'} (${actEstimate.C.toFixed(1)} s expected).`
+      ? `One full round of the light has taken ${(st.cycleTotal / st.cycles).toFixed(1)} s on average over ${st.cycles} round${st.cycles === 1 ? '' : 's'} (${actEstimate.C.toFixed(1)} s expected).${settings.rest ? ' In quiet hours it takes longer than expected, because the light waits for someone to show up.' : ''}`
       : `One full round of the light should take about ${actEstimate.C.toFixed(1)} s. The measured average appears after the first round.`;
   }
 
@@ -1049,7 +1281,7 @@
 
     const minutes = (sim.time - sim.statsStart) / 60;
     el('perfSince').textContent =
-      `Counted over ${minutes.toFixed(1)} min of pretend time (about ${Math.floor((sim.time - sim.statsStart) / (sim.ctrl ? analysis.plan.C : C))} rounds of the light) since your last change. The longer it runs, the steadier the numbers.`;
+      `Counted over ${minutes.toFixed(1)} min of pretend time (about ${Math.floor((sim.time - sim.statsStart) / (sim.ctrl ? analysis.plan.C : C))} rounds of the light) since the last change. The longer it runs, the steadier the numbers.`;
   }
 
   // ---------- Stage 4: Webster's method ----------
@@ -1071,6 +1303,7 @@
   el('applyBtn').addEventListener('click', () => {
     if (!suggestion) return;
     previousGreens = greensOf(settings.timing);
+    keepMyTiming();
     setGreens(greensOf(suggestion.finalTiming));
     el('applyBtn').disabled = true;
     el('restoreBtn').hidden = false;
@@ -1338,10 +1571,13 @@
 
     const simDt = state.running ? dt * state.speed : 0;
     state.t += simDt;
+    runDay(simDt);
     Traffic.advance(state.sim, state.t);
     Draw.updateVehicles(state.sim, simDt);
 
     const view = Traffic.signalView(state.sim, state.t);
+    view.night = day.on ? Daytime.darkness(day.hour) : 0;
+    el('simView').style.setProperty('--night', view.night.toFixed(2)); // the sky (style.css)
     if (view3d.on()) Draw3D.render(ctx, scale, view, state.sim);
     else Draw.render(ctx, scale, view, state.sim);
     updateStatus(view);
@@ -1351,6 +1587,8 @@
     if (timestamp - lastPerfUpdate > 250) {
       renderPerformance();
       renderPedResults();
+      renderNowLine(view);
+      renderDay();
       if (state.sim.ctrl) { renderHistory(); renderActuatedStats(); }
       lastPerfUpdate = timestamp;
     }
@@ -1358,6 +1596,14 @@
     requestAnimationFrame(frame);
   }
 
+  // Start the day: this time's traffic and plan
+  el('suggestBtn').disabled = Traffic.isActuated(settings);
+  applyDemand();
+  day.step = Math.floor(day.hour * 4);
+  updateDayPlan(true);
+  restartSimulation();
+  analyze();
+  renderDay();
   renderLayoutLabels();
   renderLeftControls();
   renderDiagram();

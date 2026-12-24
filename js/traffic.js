@@ -507,7 +507,7 @@ const Traffic = (function () {
       // 4) Forget vehicles that left a while ago (they've driven off screen),
       //    but keep any that the next cycle-failure check still needs.
       for (const lane of ap.lanes) {
-        const open = sim.ctrl ? Math.min(lane.group.spans.length ? lane.group.spans[0].open : Infinity, sim.ctrl.barrierStart - 200)
+        const open = sim.ctrl ? Math.min(lane.group.spans.length ? lane.group.spans[0].open : Infinity, Math.max(sim.ctrl.barrierStart - 200, newTime - 600)) // a resting green can last a long time
           : lane.group.window.open;
         lane.vehicles = lane.vehicles.filter((v) =>
           v.depart === null || v.depart >= open || newTime - v.depart < 30);
@@ -548,7 +548,16 @@ const Traffic = (function () {
     const st = Signal.stateAt(plan, t);
     const indications = {};
     for (const a of Signal.APPROACHES) indications[a.id] = Signal.indications(plan, a.id, t);
+    // Seconds until each side's straight green (0 = green now)
+    const toGreen = {};
+    for (const p of plan.order) {
+      const ph = Signal.PHASES[p];
+      if (ph.move !== 'T') continue;
+      const into = (((st.timeInCycle - plan.phases[p].start) % plan.C) + plan.C) % plan.C;
+      toGreen[ph.approach] = into < plan.phases[p].green ? 0 : plan.C - into;
+    }
     return {
+      toGreen,
       actuated: false, barrier: st.barrier, timeInCycle: st.timeInCycle, C: plan.C,
       rings: st.rings.map((r) => ({ ...r, elapsed: NaN })), indications,
     };

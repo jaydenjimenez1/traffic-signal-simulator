@@ -68,6 +68,8 @@ const Draw = (function () {
   const TRAVEL_TIME = (MAX_STOP_Y + CAR_LEN + 10) / SPEED;
   const CAR_COLORS = ['#3b82f6', '#f97316', '#e5e7eb', '#8b5cf6', '#14b8a6', '#64748b', '#ec4899', '#0ea5e9'];
 
+  const SENSOR_ON = '#22d3ee', SENSOR_OFF = 'rgba(203,213,225,0.55)';
+
   // On-screen state for each vehicle, keyed by vehicle id:
   // { pos: distance of its front bumper past the stop line (negative = before it), speed }
   const visuals = new Map();
@@ -621,9 +623,50 @@ const Draw = (function () {
     }
   }
 
-  // Small label showing how many vehicles are queued on an approach.
-  function drawQueueLabel(ctx, x, y, n) {
+  /*
+   * Vehicle sensors (Stage 19): one loop in the pavement per lane, just before
+   * the stop line. Real ones are coils of wire that notice a car's metal.
+   * In each approach's own frame: { x, y, w, h, on }, on = a car is over it.
+   */
+  function sensors(ap, leg) {
+    const LENGTH = 30;
+    return ap.lanes.map((lane) => ({
+      x: leg.laneX(lane.index) - LANE * 0.38, y: leg.stopY - LENGTH - 4, w: LANE * 0.76, h: LENGTH,
+      on: lane.vehicles.some((v) => {
+        const vis = visuals.get(v.id);
+        return vis && vis.pos > -LENGTH - 4 && vis.pos < CAR_LEN - 4;
+      }),
+    }));
+  }
+  function drawSensors(ctx, list) {
+    for (const q of list) {
+      ctx.fillStyle = q.on ? 'rgba(34,211,238,0.45)' : 'rgba(0,0,0,0)';
+      ctx.fillRect(q.x, q.y, q.w, q.h);
+      ctx.strokeStyle = q.on ? SENSOR_ON : SENSOR_OFF;
+      ctx.lineWidth = q.on ? 3 : 1.5;
+      ctx.strokeRect(q.x, q.y, q.w, q.h);
+    }
+  }
+
+  // Small label showing how many vehicles are queued on an approach, and
+  // under it (if given) how long until that side gets its green.
+  function drawQueueLabel(ctx, x, y, n, countdown) {
     const text = `Waiting ${n}`;
+    if (countdown) {
+      ctx.font = '600 12px system-ui, sans-serif';
+      const w2 = Math.max(ctx.measureText(countdown).width, ctx.measureText(text).width) + 20;
+      const cx = Math.min(SIZE - w2 / 2 - 4, Math.max(w2 / 2 + 4, x)); // keep it on the picture
+      ctx.fillStyle = 'rgba(17,24,39,0.88)';
+      roundedRect(ctx, cx - w2 / 2, y - 11, w2, 38, 10);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, cx, y + 1);
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillText(countdown, cx, y + 17);
+      return;
+    }
     ctx.font = '600 12px system-ui, sans-serif';
     const w = ctx.measureText(text).width + 16;
     ctx.fillStyle = n > 0 ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.85)';
@@ -675,7 +718,9 @@ const Draw = (function () {
       ctx.font = '600 13px system-ui, sans-serif';
       // Fixed-time: seconds left. Actuated green: nobody knows the end yet, so
       // show how long it has been green (+12.3).
-      const time = Number.isFinite(r.remaining) ? r.remaining.toFixed(1) : `+${r.elapsed.toFixed(1)}`;
+      // Resting sensor light: once someone else is waiting, the most seconds this green has left.
+      const time = Number.isFinite(r.remaining) ? r.remaining.toFixed(1)
+        : view.rest && !r.ready && Number.isFinite(r.maxLeft) ? `≤ ${Math.ceil(r.maxLeft)}` : `+${r.elapsed.toFixed(1)}`;
       ctx.fillText(`${names[r.interval]} ${time}`, plain ? 178 : 150, y);
     });
   }
@@ -692,11 +737,18 @@ const Draw = (function () {
     for (const ap of sim.approaches) {
       const id = ap.approach.id;
       ind[id] = view.indications[id];
-      inRotatedFrame(ctx, ANGLE[id], () => drawLeg(ctx, geo.legs[id], ap.lanes, ind[id], blinkOn));
+      inRotatedFrame(ctx, ANGLE[id], () => {
+        drawLeg(ctx, geo.legs[id], ap.lanes, ind[id], blinkOn);
+        if (view.actuated) drawSensors(ctx, sensors(ap, geo.legs[id]));
+      });
     }
 
     drawVehicles(ctx, sim, geo); // after the markings, so cars sit on top of them
     drawPedestrians(ctx, sim, geo, view, blinkOn);
+    if (view.night) { // after dark: a see-through dark blue sheet (the signals go on top)
+      ctx.fillStyle = `rgba(8,15,40,${0.42 * view.night})`;
+      ctx.fillRect(0, 0, SIZE, SIZE);
+    }
 
     for (const ap of sim.approaches) {
       const approach = ap.approach;
@@ -728,7 +780,9 @@ const Draw = (function () {
 
       const q = rotatePoint(leg.boxLeft - 52, 64, ANGLE[id]);
       const label = where(q.x, q.y, 18);
-      drawQueueLabel(ctx, label.x, label.y, Traffic.queueLength(ap, sim.time));
+      const n = Traffic.queueLength(ap, sim.time);
+      const left = view.toGreen ? view.toGreen[id] : null;
+      drawQueueLabel(ctx, label.x, label.y, n, n > 0 && left ? `green in ${view.actuated ? 'under ' : ''}${Math.ceil(left)} s` : '');
     }
     drawBanner(ctx, view);
   }
@@ -745,6 +799,6 @@ const Draw = (function () {
   return {
     SIZE, TRAVEL_TIME, render, updateVehicles, clearVehicles,
     // Pieces the 3D view (draw3d.js) reuses
-    parts: { LANE, SIDEWALK, CAR_LEN, CROSSWALK_W, COLORS, ANGLE, geometry, eachCar, eachPerson, paintRoads, drawLabels },
+    parts: { LANE, SIDEWALK, CAR_LEN, CROSSWALK_W, COLORS, ANGLE, geometry, eachCar, eachPerson, paintRoads, drawLabels, sensors, SENSOR_ON },
   };
 })();
