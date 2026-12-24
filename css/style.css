@@ -234,6 +234,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .vars th, .vars td { border-top: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
 .vars th { font-family: "STIX Two Text", Cambria, "Times New Roman", serif; font-style: italic; white-space: nowrap; width: 60px; }
 .vars td:last-child { color: var(--muted); white-space: nowrap; width: 80px; }
+@media (max-width: 520px) { .vars th, .vars td:last-child { white-space: normal; } } /* long symbols and units wrap on phones */
 
 .site-footer { margin-top: 56px; padding-top: 24px; padding-bottom: 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
 .site-footer p { margin: 0; }
