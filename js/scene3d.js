@@ -73,10 +73,14 @@ const Scene3D = (function () {
     return new Float32Array([1, 0, 0, 0, kx, 0, kz, 0, 0, 0, 1, 0, -kx * SHADOW_Y, SHADOW_Y, -kz * SHADOW_Y, 1]);
   })();
 
-  // '#rrggbb' → [r, g, b] from 0 to 1
+  // '#rrggbb' → [r, g, b] from 0 to 1. A star in front ('*#rrggbb') means "this
+  // glows by itself" (a lit window): we add 2, and the shader takes it off again.
   const colorCache = {};
   function rgb(hex) {
-    if (!colorCache[hex]) colorCache[hex] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    if (!colorCache[hex]) {
+      const glows = hex[0] === '*', code = glows ? hex.slice(1) : hex;
+      colorCache[hex] = [1, 3, 5].map((i) => parseInt(code.slice(i, i + 2), 16) / 255 + (glows ? 2 : 0));
+    }
     return colorCache[hex];
   }
 
@@ -164,7 +168,7 @@ const Scene3D = (function () {
     }
   }
   function lightsAndPlate(mesh, y) {
-    for (const x of [-6.6, 3.6]) mesh.box(x, y, -0.6, x + 3, y + 1.4, 0.15, '#fff7d6');
+    for (const x of [-6.6, 3.6]) mesh.box(x, y, -0.6, x + 3, y + 1.4, 0.15, '*#effcff');
     mesh.box(-2, y - 1, -CAR_LEN - 0.15, 2, y + 0.4, -CAR_LEN + 0.5, '#e8ebef');
   }
   function sedan() {
@@ -190,17 +194,17 @@ const Scene3D = (function () {
   // Trees and buildings are added to the mesh `m` you pass in.
   function tree(m, leaf, leaf2) {
     return m
-      .bar([0, 0, 0], [0, 13, 0], 1.7, 1.2, '#7a5a3c', 6)
+      .bar([0, 0, 0], [0, 13, 0], 1.7, 1.2, '#3b4f5b', 6)
       .ball([0, 20, 0], 10, leaf, 8, 0.95)
       .ball([4, 26, 2], 7, leaf2, 7)
       .ball([-5, 24, -3], 6.5, leaf2, 7);
   }
   function pine(m) {
     return m
-      .bar([0, 0, 0], [0, 7, 0], 1.6, 1.4, '#6b4e34', 6)
-      .bar([0, 6, 0], [0, 18, 0], 9, 3, '#3f7f55', 7)
-      .bar([0, 15, 0], [0, 26, 0], 7, 2, '#478b5e', 7)
-      .bar([0, 23, 0], [0, 34, 0], 5, 0.1, '#519868', 7);
+      .bar([0, 0, 0], [0, 7, 0], 1.6, 1.4, '#3b4f5b', 6)
+      .bar([0, 6, 0], [0, 18, 0], 9, 3, '#1b5f5c', 7)
+      .bar([0, 15, 0], [0, 26, 0], 7, 2, '#22736c', 7)
+      .bar([0, 23, 0], [0, 34, 0], 5, 0.1, '#2b887c', 7);
   }
 
   // Signal arrow pointing left as the driver sees it (the driver's left is +x)
@@ -214,32 +218,35 @@ const Scene3D = (function () {
 
   function house(m, w, d) {
     const h = 26;
-    m.box(-w / 2, 0, -d / 2, w / 2, h, d / 2, '#f0dfc4');
+    m.box(-w / 2, 0, -d / 2, w / 2, h, d / 2, '#27404f');
     const y = h, top = h + w * 0.32, o = 4;
     const L = [-w / 2 - o, y, 0], R = [w / 2 + o, y, 0];
     for (const s of [L, R]) {   // gable roof
-      m.face([[s[0], y, -d / 2 - o], [s[0], y, d / 2 + o], [0, top, d / 2 + o], [0, top, -d / 2 - o]], '#b4553f', [0, 0, 0]);
+      m.face([[s[0], y, -d / 2 - o], [s[0], y, d / 2 + o], [0, top, d / 2 + o], [0, top, -d / 2 - o]], '#3a5a78', [0, 0, 0]);
     }
-    for (const z of [-d / 2, d / 2]) m.face([[-w / 2, y, z], [w / 2, y, z], [0, top - 1.5, z]], '#f0dfc4', [0, y, 0]);
-    windows(m, w, d, [9], '#5b7a94', 4);
+    for (const z of [-d / 2, d / 2]) m.face([[-w / 2, y, z], [w / 2, y, z], [0, top - 1.5, z]], '#27404f', [0, y, 0]);
+    windows(m, w, d, [9], 4);
   }
   function flatBuilding(m, w, d, h, wall, trim) {
     m.box(-w / 2, 0, -d / 2, w / 2, h, d / 2, wall);
-    m.box(-w / 2 - 1.5, h, -d / 2 - 1.5, w / 2 + 1.5, h + 3, d / 2 + 1.5, trim);
-    m.box(-w / 6, h + 3, -d / 5, w / 8, h + 9, d / 8, '#c3c8ce');
+    m.box(-w / 2 - 1.5, h, -d / 2 - 1.5, w / 2 + 1.5, h + 1.6, d / 2 + 1.5, trim); // a glowing edge around the roof
+    m.box(-w / 2, h + 1.6, -d / 2, w / 2, h + 3, d / 2, wall);
+    m.box(-w / 6, h + 3, -d / 5, w / 8, h + 9, d / 8, '#35505f');
     const floors = [];
     for (let y = 7; y < h - 8; y += 14) floors.push(y);
-    windows(m, w, d, floors, '#6e93b3', 5);
+    windows(m, w, d, floors, 5);
   }
-  // Rows of windows on all four walls
-  function windows(m, w, d, floors, color, width) {
+  // Rows of windows on all four walls. About two in three are lit.
+  function windows(m, w, d, floors, width) {
+    let k = Math.round(w * 7 + d);
+    const glass = () => ['*#ffd68a', '#35586b', '*#9fe9f2', '*#ffd68a', '#35586b', '*#e9f6d8', '*#9fe9f2'][(k += 3) % 7];
     const row = (len) => {
       const n = Math.max(2, Math.floor(len / 15));
       return Array.from({ length: n }, (_, i) => ((i + 0.5) / n - 0.5) * len);
     };
     for (const y of floors) {
-      for (const x of row(w)) m.box(x - width / 2, y, -d / 2 - 0.4, x + width / 2, y + 7.5, d / 2 + 0.4, color);
-      for (const z of row(d)) m.box(-w / 2 - 0.4, y, z - width / 2, w / 2 + 0.4, y + 7.5, z + width / 2, color);
+      for (const x of row(w)) m.box(x - width / 2, y, -d / 2 - 0.4, x + width / 2, y + 7.5, d / 2 + 0.4, glass());
+      for (const z of row(d)) m.box(-w / 2 - 0.4, y, z - width / 2, w / 2 + 0.4, y + 7.5, z + width / 2, glass());
     }
   }
 
@@ -269,16 +276,17 @@ const Scene3D = (function () {
     uniform sampler2D uRoad;
     void main() {
       // Nothing shows past the edge of the scene, so cars slide in and out neatly.
-      if (abs(vWorld.x - uMiddle) > uHalf.x + 0.05 || abs(vWorld.z) > uHalf.y + 0.05) discard;
+      if (abs(vWorld.x - uMiddle) > uHalf.x + 0.8 || abs(vWorld.z) > uHalf.y + 0.8) discard;
       if (uShadow > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.26 * (1.0 - 0.8 * uNight)); return; }
-      vec3 base = mix(vColor.rgb, uPaint, vColor.a);
+      float lamp = step(1.5, vColor.r);   // colors with 2 added glow by themselves
+      vec3 base = mix(vColor.rgb - 2.0 * lamp, uPaint, vColor.a);
       if (uGround > 0.5) base = texture2D(uRoad, vWorld.xz / (2.0 * uHalf) + 0.5).rgb;
       vec3 n = normalize(vNormal);
       float sun = max(dot(n, uSun), 0.0);
       float sky = 0.5 + 0.5 * n.y;
       vec3 lit = base * (vec3(0.40, 0.43, 0.50) + 0.20 * sky + vec3(0.58, 0.55, 0.48) * sun);
       lit *= mix(vec3(1.0), vec3(0.52, 0.58, 0.80), uNight);
-      gl_FragColor = vec4(mix(lit, base, uGlow), uAlpha);
+      gl_FragColor = vec4(mix(lit, base, max(uGlow, lamp)), uAlpha);
     }`;
 
   /*

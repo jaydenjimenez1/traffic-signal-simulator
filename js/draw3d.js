@@ -29,11 +29,13 @@ const Draw3D = (function () {
    * the four corners, buildings, signal poles. Rebuilt when a lane is added
    * or removed. `solid` is drawn as is; `tall` also casts a shadow.
    */
-  const TREES = [(m) => tree(m, '#6fa455', '#7fb362'), pine, (m) => tree(m, '#8fae4e', '#9dbb5a')];
+  const TREES = [(m) => tree(m, '#1f6f66', '#2b8a7c'), pine, (m) => tree(m, '#246079', '#317890')];
   function buildStatic(geo) {
     const solid = new Mesh(), tall = new Mesh();
-    // The edge of the "slice of town" the scene sits on
-    solid.box(-HALF, -16, -HALF, HALF, -0.4, HALF, '#8d7a66', [0, 0, 0]);
+    // The edge of the slice of town: dark, with a line of light around it
+    for (const [y0, y1, color] of [[-16, -5.5, '#0b1a24'], [-5.5, -2.5, '*#4fdfee'], [-2.5, -0.4, '#0b1a24']]) {
+      solid.box(-HALF, y0, -HALF, HALF, y1, HALF, color);
+    }
 
     // Corners: x and z run from the road edge (a) out to the edge of the scene (b)
     const n = geo.n;
@@ -49,8 +51,8 @@ const Draw3D = (function () {
         const zs = [c.sz * (c.b + inset), c.sz * HALF].sort((p, q) => p - q);
         solid.box(xs[0], -0.3, zs[0], xs[1], h, zs[1], color);
       };
-      slab(0, CURB, '#cfd2cb');
-      slab(SIDEWALK, GRASS, '#a9c78b');
+      slab(0, CURB, '#3a5563');
+      slab(SIDEWALK, GRASS, '#12313a');
 
       // Buildings stand near the outer corner, clear of the signals
       const wx = HALF - c.a - SIDEWALK, wz = HALF - c.b - SIDEWALK;
@@ -58,11 +60,11 @@ const Draw3D = (function () {
       const at = (fx, fz) => [c.sx * (HALF - fx), c.sz * (HALF - fz)];
       const [bx, bz] = at(18 + w / 2, 18 + d / 2);
       tall.m = place(bx, GRASS, bz);
-      if (c.kind === 'offices') flatBuilding(tall, w, d, 62, '#d9b99b', '#8a5a44');
+      if (c.kind === 'offices') flatBuilding(tall, w, d, 84, '#1d3444', '*#4fdfee');
       if (c.kind === 'house') house(tall, w * 0.85, d * 0.85);
       if (c.kind === 'shop') {
-        flatBuilding(tall, w, d, 24, '#e9e4d8', '#3d6b7d');
-        tall.box(-w / 2, 13, -d / 2 - 7, w / 2, 14.2, -d / 2, '#e2725b'); // awning facing the street
+        flatBuilding(tall, w, d, 30, '#243d4d', '*#8f9dff');
+        tall.box(-w / 2, 13, -d / 2 - 7, w / 2, 14.2, -d / 2, '*#8f9dff'); // lit awning facing the street
       }
       tall.m = null;
 
@@ -86,8 +88,8 @@ const Draw3D = (function () {
       tall.m = frame;
       const poleX = leg.boxLeft - HALF - SIDEWALK - 7;
       const z = leg.boxBottom - HALF + SIDEWALK + 8;
-      tall.bar([poleX, 0, z], [poleX, MAST_Y + 3, z], 1.5, 1.1, '#5d666f', 8);
-      tall.bar([poleX, MAST_Y, z], [-LANE * 0.35, MAST_Y, z], 1.1, 0.7, '#5d666f', 8);
+      tall.bar([poleX, 0, z], [poleX, MAST_Y + 3, z], 1.5, 1.1, '#8ba0ad', 8);
+      tall.bar([poleX, MAST_Y, z], [-LANE * 0.35, MAST_Y, z], 1.1, 0.7, '#8ba0ad', 8);
 
       // One head per lane; the lane nearest the center may be an arrow head.
       heads[A] = [];
@@ -102,7 +104,7 @@ const Draw3D = (function () {
       pedHeads[A] = [];
       const pz = leg.crosswalkTop - HALF - 5;
       for (const [x, face] of [[leg.boxLeft - HALF - SIDEWALK - 3, 1], [leg.boxRight - HALF + SIDEWALK + 3, -1]]) {
-        tall.bar([x, 0, pz], [x, 15, pz], 0.7, 0.7, '#5d666f', 6);
+        tall.bar([x, 0, pz], [x, 15, pz], 0.7, 0.7, '#8ba0ad', 6);
         tall.box(x - 1.2, 11, pz - 3, x + 1.2, 17, pz + 3, COLORS.headBody);
         pedHeads[A].push({ x: x + face * 1.35, z: pz });
       }

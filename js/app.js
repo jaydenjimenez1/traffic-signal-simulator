@@ -693,7 +693,7 @@
    * Hover or touch to read the values at any cycle.
    */
   // Dot colors for the marked timings (blue, orange, aqua: a color-blind-safe order; gray for yours)
-  const TP_COLORS = { best: '#257de0', webster: '#f47230', enough: '#00b894', mine: '#666666' };
+  const TP_COLORS = { best: '#4a96ec', webster: '#e0692f', enough: '#1fa77a', mine: '#a9bdc8' };
 
   function renderThroughputCharts() {
     const { o, options } = throughputResult;
@@ -744,7 +744,7 @@
     el('tpCharts').innerHTML = legend +
       panel('Most cars per hour', 'throughput') +
       panel('Average wait per car with today’s traffic (s)', 'delay') +
-      '<div class="axis-text" style="text-align:center;font-size:0.8rem;color:#666">One full round of the light (s)</div>' +
+      '<div class="axis-text" style="text-align:center;font-size:0.8rem;color:var(--muted)">One full round of the light (s)</div>' +
       '<div class="tp-tip" hidden></div>';
     const tip = el('tpCharts').querySelector('.tp-tip');
     for (const chart of el('tpCharts').querySelectorAll('.tp-chart')) {

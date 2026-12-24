@@ -35,16 +35,16 @@ const Draw = (function () {
   const STOP_BACK = 6;                  // gap between stop bar and crosswalk
 
   const COLORS = {
-    grass: '#dfe7d6',
-    sidewalk: '#c8ccc4',
-    road: '#454b52',
-    marking: '#f4f4f2',
+    grass: '#12303a',
+    sidewalk: '#3a5563',
+    road: '#1b252e',
+    marking: '#d5eef4',
     centerLine: '#f2c230',
     green: '#22c55e',
     yellow: '#facc15',
     red: '#ef4444',
-    lampOff: '#33383d',
-    headBody: '#16191c',
+    lampOff: '#46525c',
+    headBody: '#070c11',
     blinker: '#fbbf24',
   };
 
@@ -403,11 +403,14 @@ const Draw = (function () {
 
   // A small round badge with the approach letter, at the far end of the lanes.
   function drawBadge(ctx, x, y, text) {
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = 'rgba(9,18,26,0.9)';
+    ctx.strokeStyle = '#4fdfee';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1f2937';
+    ctx.stroke();
+    ctx.fillStyle = '#e9f4f8';
     ctx.font = 'bold 14px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -594,7 +597,7 @@ const Draw = (function () {
           walking = true;
         }
         const pt = rotatePoint(x, y, angle);
-        use({ id: p.id, x: pt.x, y: pt.y, walking, angle: angle - p.dir * Math.PI / 2, color: ['#7c3aed', '#0f766e', '#b45309', '#be123c'][p.id % 4] });
+        use({ id: p.id, x: pt.x, y: pt.y, walking, angle: angle - p.dir * Math.PI / 2, color: ['#a78bfa', '#2dd4bf', '#fbbf24', '#fb7185'][p.id % 4] });
       }
     }
   }
@@ -656,7 +659,7 @@ const Draw = (function () {
       ctx.font = '600 12px system-ui, sans-serif';
       const w2 = Math.max(ctx.measureText(countdown).width, ctx.measureText(text).width) + 20;
       const cx = Math.min(SIZE - w2 / 2 - 4, Math.max(w2 / 2 + 4, x)); // keep it on the picture
-      ctx.fillStyle = 'rgba(17,24,39,0.88)';
+      ctx.fillStyle = 'rgba(9,18,26,0.92)';
       roundedRect(ctx, cx - w2 / 2, y - 11, w2, 38, 10);
       ctx.fill();
       ctx.fillStyle = '#fff';
@@ -669,10 +672,10 @@ const Draw = (function () {
     }
     ctx.font = '600 12px system-ui, sans-serif';
     const w = ctx.measureText(text).width + 16;
-    ctx.fillStyle = n > 0 ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.85)';
+    ctx.fillStyle = n > 0 ? 'rgba(9,18,26,0.92)' : 'rgba(9,18,26,0.66)';
     roundedRect(ctx, x - w / 2, y - 11, w, 22, 11);
     ctx.fill();
-    ctx.fillStyle = n > 0 ? '#fff' : '#374151';
+    ctx.fillStyle = n > 0 ? '#fff' : '#a9bdc8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y + 1);
@@ -693,13 +696,13 @@ const Draw = (function () {
     };
     const street = state.barrier === 1 ? 'North–south street' : 'East–west street';
 
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.fillStyle = 'rgba(9,18,26,0.88)';
     roundedRect(ctx, 10, SIZE - 84, plain ? 262 : 226, 74, 10);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#4b5563';
+    ctx.fillStyle = '#a9bdc8';
     ctx.font = '600 13px system-ui, sans-serif';
     const where = plain ? street : `Barrier ${state.barrier}`;
     ctx.fillText(view.actuated
@@ -712,7 +715,7 @@ const Draw = (function () {
       ctx.beginPath();
       ctx.arc(28, y - 5, 6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#111827';
+      ctx.fillStyle = '#e9f4f8';
       ctx.font = 'bold 14px system-ui, sans-serif';
       ctx.fillText(phaseText(r.phase), 42, y);
       ctx.font = '600 13px system-ui, sans-serif';

@@ -200,11 +200,14 @@ const Ramp3D = (function () {
   // ---------- Things that never move ----------
   function buildStatic(lay) {
     const solid = new Mesh(), tall = new Mesh();
-    const ASPHALT = '#454b52', WHITE = '#f4f4f2', YELLOW = '#f2c230';
+    const ASPHALT = '#1b252e', WHITE = '#d5eef4', YELLOW = '#f2c230';
     const { west, east } = lay, north = -lay.lanes * LANE;
-    solid.box(west, -14, -HALF_Z, east, -0.4, HALF_Z, '#8d7a66');
+    // The edge of the slice of town: dark, with a line of light around it
+    for (const [y0, y1, color] of [[-16, -5.5, '#0b1a24'], [-5.5, -2.5, '*#4fdfee'], [-2.5, -0.4, '#0b1a24']]) {
+      solid.box(west, y0, -HALF_Z, east, y1, HALF_Z, color);
+    }
     const paint = (x0, z0, x1, z1, color, y) => solid.face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], color, [x0, -9, z0]);
-    paint(west, -HALF_Z, east, HALF_Z, '#a9c78b', 0);
+    paint(west, -HALF_Z, east, HALF_Z, '#12313a', 0);
 
     // City street
     paint(west, STREET_Z - 24, east, STREET_Z + 5 + lay.rampLanes * 20, ASPHALT, 0.15);
@@ -228,18 +231,18 @@ const Ramp3D = (function () {
     paint(METER_X + 1, RAMP_Z - wide + 2, METER_X + 5, RAMP_Z + wide - 2, WHITE, 0.5);
 
     // Freeway: shoulders, edge lines and lane lines. The lanes' color shows the speed.
-    paint(west, north - 12, east, 10, '#6b7280', 0.25);
+    paint(west, north - 12, east, 10, '#26333d', 0.25);
     paint(west, north - 1, east, north + 1, YELLOW, 0.9);
     paint(west, -1, -70, 1, WHITE, 0.9);
     paint(0, -1, east, 1, WHITE, 0.9);
     for (let l = 1; l < lay.lanes; l++) for (let x = west; x < east; x += 40) paint(x, north + l * LANE - 0.9, Math.min(east, x + 16), north + l * LANE + 0.9, WHITE, 0.9);
-    tall.box(west, 0.3, north - 15, east, 7, north - 12, '#c5c9cc'); // barrier
+    tall.box(west, 0.3, north - 15, east, 7, north - 12, '#4b6673'); // barrier
 
     // Meter: a pole on the right with one signal per lane
     const frame = place(METER_X, 0, RAMP_Z, EAST);              // in this frame drivers head toward +z, with their right at −x
     tall.m = frame;
-    tall.bar([-wide - 6, 0, 16], [-wide - 6, MAST_Y - 5, 16], 1.5, 1.1, '#5d666f', 8);
-    tall.bar([-wide - 6, MAST_Y - 8, 16], [wide - 8, MAST_Y - 8, 16], 1.1, 0.8, '#5d666f', 8);
+    tall.bar([-wide - 6, 0, 16], [-wide - 6, MAST_Y - 5, 16], 1.5, 1.1, '#8ba0ad', 8);
+    tall.bar([-wide - 6, MAST_Y - 8, 16], [wide - 8, MAST_Y - 8, 16], 1.1, 0.8, '#8ba0ad', 8);
     const heads = [];
     for (let l = 0; l < lay.rampLanes; l++) {
       const hx = -(l - (lay.rampLanes - 1) / 2) * RAMP_LANE;
@@ -249,10 +252,10 @@ const Ramp3D = (function () {
     tall.m = null;
 
     // Scenery: a town beyond the freeway, trees by the ramp and the street
-    const WALLS = ['#d9b99b', '#e9e4d8', '#c9a58c', '#cfd6db'], TRIMS = ['#8a5a44', '#3d6b7d', '#5b6470'];
+    const WALLS = ['#1d3444', '#243d4d', '#1a2e40', '#2a4353'], TRIMS = ['*#4fdfee', '*#8f9dff', '*#58b8f0'];
     const plant = (x, z, i) => {
       tall.m = place(x, 0, z, x, 0.9 + noise(i) * 0.5);
-      if (noise(i + 5) < 0.3) pine(tall); else tree(tall, noise(i + 9) < 0.5 ? '#6fa455' : '#8fae4e', '#7fb362');
+      if (noise(i + 5) < 0.3) pine(tall); else tree(tall, noise(i + 9) < 0.5 ? '#1f6f66' : '#246079', '#2b8a7c');
       tall.m = null;
     };
     const space = HALF_Z + north - 20;                          // room between the freeway and the north edge

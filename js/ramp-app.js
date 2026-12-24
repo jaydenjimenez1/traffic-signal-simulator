@@ -12,9 +12,9 @@
   const clock = (min) => `${Math.floor(min / 60)}:${String(Math.floor(min % 60)).padStart(2, '0')}`;
 
   // Colors: blue and orange are the first two color-blind-safe series colors.
-  const COLOR = { mine: '#257de0', none: '#f47230', ref: '#666666', text: '#191919', muted: '#666666' };
-  // Speed scale, one hue: light = free flow, dark = stopped.
-  const SPEED_STEPS = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7', '#cce3fd'];
+  const COLOR = { mine: '#4a96ec', none: '#e0692f', ref: '#8fa6b3', text: '#e9f4f8', muted: '#8fa6b3' };
+  // Speed scale, one hue: dark = free flow, light = stopped, so a jam glows.
+  const SPEED_STEPS = ['#cfeaff', '#93cdfb', '#57a9f2', '#3186d8', '#2467ae', '#1c4c82', '#173a61'];
 
   let params = { ...Ramp.DEFAULTS };
   let runs = null;              // { mine, none }
@@ -417,9 +417,9 @@
     ctx.font = `${bold ? '600 ' : ''}11px system-ui, sans-serif`;
     const w = ctx.measureText(text).width;
     const x0 = align === 'right' ? x - w : x;
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.fillStyle = 'rgba(9,18,26,0.88)';
     roundRect(x0 - 4, y - 11, w + 8, 15, 4); ctx.fill();
-    ctx.fillStyle = '#191919'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#e9f4f8'; ctx.textAlign = 'left';
     ctx.fillText(text, x0, y);
   }
 
@@ -465,7 +465,7 @@
   function drawFlat(run, row) {
     const g = geo, p = params;
     ctx.clearRect(0, 0, g.w, g.h);
-    ctx.fillStyle = '#eef2e6'; ctx.fillRect(0, 0, g.w, g.h);
+    ctx.fillStyle = '#12303a'; ctx.fillRect(0, 0, g.w, g.h);
 
     // Ramp: a road from the lower left up to the merge, with a meter at the top
     const rampLen = Math.min(g.mergeX - g.left - 20, g.w * 0.42);
@@ -476,19 +476,19 @@
     const ang = Math.atan2(ry1 - ry0, rx1 - rx0);
     const rampPx = Math.hypot(rx1 - rx0, ry1 - ry0);
     // Street along the bottom
-    ctx.fillStyle = '#c7cdd4'; ctx.fillRect(0, streetY - 6, g.w, 24);
-    ctx.fillStyle = '#555'; ctx.font = '11px system-ui, sans-serif'; ctx.fillText('City street', 6, streetY + 12);
+    ctx.fillStyle = '#40525e'; ctx.fillRect(0, streetY - 6, g.w, 24);
+    ctx.fillStyle = '#c0d1da'; ctx.font = '11px system-ui, sans-serif'; ctx.fillText('City street', 6, streetY + 12);
     // Ramp road
     ctx.save(); ctx.translate(rx0, ry0); ctx.rotate(ang);
-    ctx.fillStyle = '#9aa3ad'; ctx.fillRect(0, -rampW / 2, rampPx, rampW);
+    ctx.fillStyle = '#40525e'; ctx.fillRect(0, -rampW / 2, rampPx, rampW);
     // Queue: fill from the meter (near the top) back toward the street
     const meterAt = rampPx - 14;
     const frac = Math.min(1, row.queue / run.store);
     if (row.queue > 0.5) {
-      ctx.fillStyle = '#0e3d7e';
+      ctx.fillStyle = '#cfeaff';
       ctx.fillRect(meterAt - frac * meterAt, -rampW / 2 + 1, frac * meterAt, rampW - 2);
       // dashes for individual cars where they fit
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillStyle = 'rgba(7,14,21,0.6)';
       const perLane = row.queue / p.rampLanes, step = meterAt / (run.store / p.rampLanes);
       for (let lane = 0; lane < p.rampLanes; lane++) {
         for (let j = 0; j < Math.min(perLane, run.store / p.rampLanes) && step >= 3; j++) {
@@ -507,7 +507,7 @@
     // Meter signal head
     const mx = rx0 + Math.cos(ang) * meterAt, my = ry0 + Math.sin(ang) * meterAt;
     const sx = mx + 10, sy = my - 4;
-    ctx.fillStyle = '#1f2937'; roundRect(sx, sy - 18, 12, 26, 3); ctx.fill();
+    ctx.fillStyle = '#070c11'; roundRect(sx, sy - 18, 12, 26, 3); ctx.fill();
     const meterOn = p.meter !== 'none' && view.scenario === 'mine';
     const cycleS = cycleOf(row);
     const greenNow = meterOn && row.queue > 0.5 ? ((view.min * 60) % cycleS) < Math.min(2, cycleS / 2) : meterOn;
@@ -534,19 +534,19 @@
     for (const q of particles) {
       const x = g.left + q.x * g.pxPerMi, y = g.roadTop + (q.lane + 0.5) * g.laneW;
       const c = Math.min(nCells - 1, Math.floor(q.x / run.dx));
-      ctx.fillStyle = row.speed[c] < p.ffs * 0.5 ? '#ffffff' : '#191919';
+      ctx.fillStyle = row.speed[c] < p.ffs * 0.5 ? '#070e15' : '#ffffff';
       ctx.fillRect(x - 2, y - 1.5, 4, 3);
     }
     // Labels
-    ctx.fillStyle = '#191919'; ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillStyle = '#e9f4f8'; ctx.font = '600 12px system-ui, sans-serif';
     ctx.fillText('Freeway →', g.left, g.roadTop - 8);
     ctx.textAlign = 'center';
     ctx.fillText('Merge', g.mergeX, g.roadTop - 8);
     ctx.textAlign = 'left';
-    ctx.strokeStyle = '#191919'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    ctx.strokeStyle = '#e9f4f8'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(g.mergeX, g.roadTop - 4); ctx.lineTo(g.mergeX, g.roadBottom + 4); ctx.stroke(); ctx.setLineDash([]);
     banner(row, 6);
-    ctx.fillStyle = '#191919'; ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = '#e9f4f8'; ctx.font = '11px system-ui, sans-serif';
     boxedText(`Ramp queue: ${fmt(row.queue)} of ${fmt(run.store)} cars`, Math.min(g.w - 8, mx + 70), my + 30, 'right'); // beside the meter
 
   }

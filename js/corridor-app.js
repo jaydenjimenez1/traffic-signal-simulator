@@ -9,7 +9,7 @@
 (function () {
   const el = (id) => document.getElementById(id);
   const fmt = (x, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
-  const COLOR = { EB: '#257de0', WB: '#f47230', green: '#22c55e', red: '#ef4444', text: '#191919', muted: '#666666' };
+  const COLOR = { EB: '#4a96ec', WB: '#e0692f', green: '#22c55e', red: '#ef4444', text: '#e9f4f8', muted: '#8fa6b3' };
   const WINDOW_CYCLES = 3;
 
   // The page's settings: a copy of the defaults that the inputs change
@@ -289,20 +289,20 @@
     const g = geo;
     if (in3d) { drawStreet3d(run); return; }
     ctx.clearRect(0, 0, g.w, g.h);
-    ctx.fillStyle = '#eef2e6'; ctx.fillRect(0, 0, g.w, g.h);
+    ctx.fillStyle = '#12303a'; ctx.fillRect(0, 0, g.w, g.h);
     // Road: WB lane on top, EB lane below (drivers keep right)
-    ctx.fillStyle = '#9aa3ad'; ctx.fillRect(0, g.roadY, g.w, g.laneH * 2);
+    ctx.fillStyle = '#40525e'; ctx.fillRect(0, g.roadY, g.w, g.laneH * 2);
     ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, g.roadY + g.laneH); ctx.lineTo(g.w, g.roadY + g.laneH); ctx.stroke();
     // Cross streets and signal heads
     run.x.forEach((x, j) => {
       const sx = SX(x);
-      ctx.fillStyle = '#b6bdc5'; ctx.fillRect(sx - 9, 0, 18, g.h);
+      ctx.fillStyle = '#40525e'; ctx.fillRect(sx - 9, 0, 18, g.h);
       const green = Corridor.isGreen(pp, j, view.t);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(sx - 1, g.roadY, 2, g.laneH * 2); // stop line
       for (const [y, label] of [[g.roadY - 12, 'WB'], [g.roadY + g.laneH * 2 + 12, 'EB']]) {
-        ctx.fillStyle = '#1f2937'; ctx.beginPath(); ctx.arc(sx, y, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#070c11'; ctx.beginPath(); ctx.arc(sx, y, 7, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = green ? COLOR.green : COLOR.red; ctx.beginPath(); ctx.arc(sx, y, 4.5, 0, Math.PI * 2); ctx.fill();
       }
       ctx.fillStyle = COLOR.text; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';

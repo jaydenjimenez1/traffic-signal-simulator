@@ -17,7 +17,7 @@ const Corridor3D = (function () {
   const STOP = 58;                 // front bumpers stop this far before the middle of a cross street
   const CAR_GAP = 31;              // front to front, for waiting cars
   const SMOOTH = 1.5;              // seconds over which starts and stops are softened
-  const CAR_COLORS = { EB: ['#257de0', '#4a96ec', '#1b62b5'], WB: ['#f47230', '#f98d52', '#d95c1c'] };
+  const CAR_COLORS = { EB: ['#4a96ec', '#6fb0f7', '#2f7ad2'], WB: ['#f07a3e', '#fa9a66', '#d9622a'] };
   const HEADING = { EB: -Math.PI / 2, WB: Math.PI / 2 };
 
   let engine = null, scene = null, key = '';
@@ -152,8 +152,11 @@ const Corridor3D = (function () {
   function buildStreet(lay) {
     const { halfX, lights } = lay;
     const solid = new Mesh(), tall = new Mesh();
-    const ROAD = '#454b52', WHITE = '#f4f4f2', YELLOW = '#f2c230';
-    solid.box(-halfX, -14, -HALF_Z, halfX, -0.4, HALF_Z, '#8d7a66');
+    const ROAD = '#1b252e', WHITE = '#d5eef4', YELLOW = '#f2c230';
+    // The edge of the slice of town: dark, with a line of light around it
+    for (const [y0, y1, color] of [[-16, -5.5, '#0b1a24'], [-5.5, -2.5, '*#4fdfee'], [-2.5, -0.4, '#0b1a24']]) {
+      solid.box(-halfX, y0, -HALF_Z, halfX, y1, HALF_Z, color);
+    }
     const paint = (x0, z0, x1, z1, color, y = 0.12) => solid.face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], color, [x0, -9, z0]);
     paint(-halfX, -HALF_Z, halfX, HALF_Z, ROAD, 0);
 
@@ -167,8 +170,8 @@ const Corridor3D = (function () {
       for (const side of [-1, 1]) {
         const zz = (from) => [side * from, side * HALF_Z].sort((p, q) => p - q);
         const [s0, s1] = zz(LANE), [g0, g1] = zz(LANE + WALK);
-        solid.box(a, -0.3, s0, z, CURB, s1, '#cfd2cb');
-        if (gz > ga) solid.box(ga, -0.3, g0, gz, GRASS, g1, '#a9c78b');
+        solid.box(a, -0.3, s0, z, CURB, s1, '#3a5563');
+        if (gz > ga) solid.box(ga, -0.3, g0, gz, GRASS, g1, '#12313a');
         if (gz - ga > 60) town(tall, ga, gz, side);
       }
       // Center line and lane-edge markings, stopping short of the crosswalks
@@ -194,8 +197,8 @@ const Corridor3D = (function () {
         const frame = place(x, 0, 0, HEADING[dir]); // in this frame drivers head toward +z, with their right at −x
         tall.m = frame;
         const poleX = -LANE - WALK - 7, z = LANE + WALK + 8, headX = -LANE / 2;
-        tall.bar([poleX, 0, z], [poleX, MAST_Y + 3, z], 1.5, 1.1, '#5d666f', 8);
-        tall.bar([poleX, MAST_Y, z], [headX + 2, MAST_Y, z], 1.1, 0.7, '#5d666f', 8);
+        tall.bar([poleX, 0, z], [poleX, MAST_Y + 3, z], 1.5, 1.1, '#8ba0ad', 8);
+        tall.bar([poleX, MAST_Y, z], [headX + 2, MAST_Y, z], 1.1, 0.7, '#8ba0ad', 8);
         tall.box(headX - 3.6, MAST_Y - 14, z - 3.4, headX + 3.6, MAST_Y + 5, z - 0.6, COLORS.head);
         tall.box(headX - 4.6, MAST_Y - 15, z - 0.6, headX + 4.6, MAST_Y + 6, z - 0.1, '#2b3036');
         tall.m = null;
@@ -210,11 +213,11 @@ const Corridor3D = (function () {
   // camera) stays low so it doesn't hide the street.
   function town(tall, a, z, side) {
     const random = randomFrom(Math.abs(a * 7 + z * 13) + (side > 0 ? 5 : 77));
-    const WALLS = ['#d9b99b', '#e9e4d8', '#c9a58c', '#cfd6db', '#e0cda9'], TRIMS = ['#8a5a44', '#3d6b7d', '#5b6470', '#7a4b3a'];
+    const WALLS = ['#1d3444', '#243d4d', '#1a2e40', '#2a4353', '#203a48'], TRIMS = ['*#4fdfee', '*#8f9dff', '*#58b8f0', '*#4fdfee'];
     const pick = (list) => list[Math.floor(random() * list.length)];
     const plant = (x, zz, size) => {
       tall.m = place(x, GRASS, zz, x, size);
-      if (random() < 0.3) pine(tall); else if (random() < 0.5) tree(tall, '#6fa455', '#7fb362'); else tree(tall, '#8fae4e', '#9dbb5a');
+      if (random() < 0.3) pine(tall); else if (random() < 0.5) tree(tall, '#1f6f66', '#2b8a7c'); else tree(tall, '#246079', '#317890');
       tall.m = null;
     };
     let x = a + 26; // room for the signal pole at the corner
@@ -316,7 +319,7 @@ const Corridor3D = (function () {
       const p = camera.toScreen(x, 62, 0);
       if (!p.visible) return;
       const px = p.x * w, py = p.y * h;
-      ctx.fillStyle = 'rgba(15,23,42,0.88)';
+      ctx.fillStyle = 'rgba(9,18,26,0.9)';
       ctx.beginPath();
       ctx.arc(px - 7, py, 11, Math.PI / 2, Math.PI * 1.5);
       ctx.arc(px + 7, py, 11, -Math.PI / 2, Math.PI / 2);
