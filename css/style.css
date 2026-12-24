@@ -80,6 +80,7 @@ h1, h2, h3 { font-family: var(--sign); line-height: 1.2; text-wrap: balance; }
 }
 .full { grid-column: 1 / -1; }
 .sim-column { grid-row: span 2; } /* canvas sits beside both control cards */
+@media (min-width: 961px) { .sim-column:has(#simView) { grid-row: span 3; } } /* ...or three, with the time of day */
 
 @media (max-width: 960px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
@@ -520,6 +521,8 @@ body.actuated .control-row label.act-only-inline { display: flex; }
 .sim-view { position: relative; border-radius: var(--radius-s); overflow: hidden; }
 .scene3d, .view-tools { display: none; }
 .is-3d { background: linear-gradient(#bcd9ee, #eaf3f8); }
+/* The sky darkens with the day clock: app.js sets --night from 0 to 1 */
+.is-3d { background: linear-gradient(color-mix(in srgb, #0c1530 calc(var(--night, 0) * 100%), #bcd9ee), color-mix(in srgb, #2a3a63 calc(var(--night, 0) * 100%), #eaf3f8)); }
 .is-3d .scene3d { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 /* The label canvas sits on top and catches the dragging. pan-y lets one
    finger still scroll the page up and down on a phone. */
@@ -609,3 +612,24 @@ body.actuated .control-row label.act-only-inline { display: flex; }
 .checks tr.fail td { background: #fef2f2; color: #991b1b; font-weight: 600; }
 .suite .error { white-space: pre-wrap; }
 @media (max-width: 600px) { .suites { padding: 4px 16px; } .summary { padding: 16px; } }
+
+/* ===== Time of day (Stage 19) ===== */
+.now-line { margin: 12px 0 6px; min-height: 3em; font-weight: 500; } /* room for two lines, so nothing jumps */
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: 0.92rem; font-weight: 500; cursor: pointer; }
+.day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.day-now { margin: 6px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.day-now b { margin-right: 6px; font: 700 1.9rem/1.1 var(--sign); color: var(--text); }
+.day-chart { position: relative; cursor: pointer; }
+.day-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.day-chart .area { fill: var(--accent); opacity: 0.12; }
+.day-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.day-chart .base { stroke: var(--line-strong); }
+.day-chart .plan-line { stroke: var(--line-strong); stroke-dasharray: 2 4; }
+.day-chart .now { stroke: var(--text); stroke-width: 1.5; }
+.day-chart .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.day-chart text { fill: var(--muted); font-size: 12px; }
+.day-chart .tp-tip { top: -30px; }
+.day-slider { width: 100%; height: 32px; margin: 2px 0 6px; accent-color: var(--accent); }
+.day-jumps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.day-jumps .speed { margin-left: 0; }
+#dayPlanNote { margin: 8px 0 0; }
