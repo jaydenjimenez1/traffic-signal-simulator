@@ -158,6 +158,7 @@
   let ts = null;
   function renderDiagram() {
     const run = runs[view.scenario];
+    const q = run.params; // the timing being shown: yours, or all green at once
     const C = p.cycle, T0 = view.t0, T1 = T0 + WINDOW_CYCLES * C;
     const X = run.X, lead = run.lead;
     const W = Math.round(Math.max(320, Math.min(1060, el('tsWrap').clientWidth || 800)));
@@ -177,7 +178,7 @@
     // Green bands
     if (el('showBands').checked) {
       for (const dir of ['EB', 'WB']) {
-        const b = Corridor.bandwidth(p, dir);
+        const b = Corridor.bandwidth(q, dir);
         if (b.width <= 0) continue;
         for (let k = -2; k <= WINDOW_CYCLES + 2; k++) {
           const base = b.start + k * C + Math.floor(T0 / C) * C;
@@ -200,7 +201,7 @@
     run.x.forEach((x, j) => {
       const y = DY(x);
       g += `<rect x="${padL}" y="${y - 3.5}" width="${W - padL - padR}" height="7" fill="${COLOR.red}"/>`;
-      const s = p.signals[j];
+      const s = q.signals[j];
       for (let k = -1; k <= WINDOW_CYCLES + 1; k++) {
         const a = Math.floor(T0 / C) * C + s.offset + k * C;
         const x0 = Math.max(TX(T0), TX(a)), x1 = Math.min(TX(T1), TX(a + s.green));
@@ -230,7 +231,7 @@
       const { t, box } = timeAt(event);
       const cross = el('tsCross');
       cross.setAttribute('x1', TX(t)); cross.setAttribute('x2', TX(t)); cross.setAttribute('visibility', 'visible');
-      const states = p.signals.map((s, j) => `${j + 1}: ${Corridor.isGreen(p, j, t) ? 'green' : 'red'}`).join(' · ');
+      const states = q.signals.map((s, j) => `${j + 1}: ${Corridor.isGreen(q, j, t) ? 'green' : 'red'}`).join(' · ');
       tip.hidden = false;
       tip.innerHTML = `<b>${fmt(t - T0)} s</b> into the window<br>${states}`;
       const hb = host.getBoundingClientRect();
@@ -241,7 +242,7 @@
     svg.addEventListener('pointerleave', () => { tip.hidden = true; el('tsCross').setAttribute('visibility', 'hidden'); });
     svg.addEventListener('click', (event) => { view.t = timeAt(event).t; moveNow(); drawStreet(); });
   }
-  ['showEB', 'showWB', 'showBands'].forEach((id) => el(id).addEventListener('change', renderDiagram));
+  ['showEB', 'showWB', 'showBands'].forEach((id) => el(id).addEventListener('change', () => { renderDiagram(); drawStreet(); }));
 
   function moveNow() {
     const line = el('tsNow');
@@ -250,13 +251,16 @@
 
   // ---------- Street view ----------
   const canvas = el('street');
+  const canvas3d = el('street3d');
   const ctx = canvas.getContext('2d');
+  let in3d = false; // set by the 3D / flat switch at the bottom of this file
   let geo = null;
   function layoutStreet() {
-    const w = canvas.clientWidth, h = w < 560 ? 150 : 170;
+    const w = canvas.clientWidth, h = in3d ? (w < 560 ? 320 : 440) : (w < 560 ? 150 : 170);
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     canvas.style.height = `${h}px`;
+    canvas3d.width = canvas.width; canvas3d.height = canvas.height;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const run = runs.mine;
     const lo = -run.lead, hi = run.X + run.lead;
@@ -283,6 +287,7 @@
     const run = runs[view.scenario];
     const pp = run.params;
     const g = geo;
+    if (in3d) { drawStreet3d(run); return; }
     ctx.clearRect(0, 0, g.w, g.h);
     ctx.fillStyle = '#eef2e6'; ctx.fillRect(0, 0, g.w, g.h);
     // Road: WB lane on top, EB lane below (drivers keep right)
@@ -333,12 +338,29 @@
     ctx.fillStyle = COLOR.text; ctx.font = '600 11px system-ui, sans-serif';
     ctx.fillText('← Westbound', 6, g.roadY - 24);
     ctx.textAlign = 'right'; ctx.fillText('Eastbound →', g.w - 6, g.roadY + g.laneH * 2 + 30); ctx.textAlign = 'left';
+    drawClock(4);
+  }
+
+  // Which timing is showing, and how far into the picture we are
+  function drawClock(y) {
     const label = view.scenario === 'mine' ? 'Your timing' : 'All green at once';
     const text = `${label} · ${fmt(view.t - view.t0)} s`;
     ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
     const tw = ctx.measureText(text).width + 14;
-    ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(g.w - tw - 6, 4, tw, 20);
-    ctx.fillStyle = '#ffffff'; ctx.fillText(text, g.w - tw + 1, 18);
+    ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(geo.w - tw - 6, y, tw, 20);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(text, geo.w - tw + 1, y + 14);
+  }
+
+  function drawStreet3d(run) {
+    const trip = Corridor3D.render(run, { canvas: canvas3d, ctx, w: geo.w, h: geo.h, t: view.t, showWaves: el('showBands').checked });
+    drawClock(geo.h - 26);
+    const info = el('followInfo');
+    info.hidden = !trip;
+    if (!trip) return;
+    const html = `<b>${trip.dir === 'EB' ? 'Blue car, going east' : 'Orange car, going west'}</b><br>` +
+      `Lights passed: ${trip.passed} of ${trip.lights}<br>Stops: <b>${trip.stops}</b> · waited ${fmt(trip.wait)} s`;
+    if (info.innerHTML !== html) info.innerHTML = html;
   }
 
   let last = null;
@@ -366,6 +388,28 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => { if (runs) { layoutStreet(); renderDiagram(); drawStreet(); } }, 150);
   });
+
+  // ---------- 3D view or flat view ----------
+  // scene3d.js handles the switch, dragging and zooming; corridor3d.js draws.
+  // When the page is paused nothing redraws by itself, so redraw on every change.
+  Scene3D.addControls({
+    wrap: el('streetView'), front: canvas, back: canvas3d, camera: Corridor3D.camera,
+    init: () => Corridor3D.init(canvas3d),
+    onChange: (on, justMoved) => {
+      in3d = on;
+      if (!runs) return; // the first run draws everything
+      if (!justMoved) layoutStreet();
+      drawStreet();
+    },
+  });
+  el('cameraMode').addEventListener('change', () => {
+    Corridor3D.setFollow(el('cameraMode').value || null);
+    el('slideLeft').hidden = el('slideRight').hidden = el('cameraMode').value !== '';
+    drawStreet();
+  });
+  el('slideLeft').addEventListener('click', () => { Corridor3D.slide(-1); drawStreet(); });
+  el('slideRight').addEventListener('click', () => { Corridor3D.slide(1); drawStreet(); });
+  el('viewReset').addEventListener('click', () => { Corridor3D.resetView(); drawStreet(); });
 
   // ---------- Formulas ----------
   function renderMath() {

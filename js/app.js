@@ -103,73 +103,15 @@
   window.addEventListener('resize', resizeCanvas);
   resizeCanvas();
 
-  // ---------- 3D view or flat view (Stage 15) ----------
+  // ---------- 3D view or flat view ----------
   // In 3D, draw3d.js paints the scene on the canvas behind, and the usual
-  // canvas in front only shows the labels. The choice is remembered.
-  const simView = el('simView');
-  const viewToggle = el('viewToggle');
-  let can3d = Draw3D.init(canvas3d);
-  let want3d = true;
-  try { want3d = localStorage.getItem('view3d') !== '0'; } catch (e) { /* private mode: just don't remember */ }
-  function applyView() {
-    const on = can3d && want3d;
-    simView.classList.toggle('is-3d', on);
-    viewToggle.textContent = on ? 'Flat view' : '3D view';
-    viewToggle.hidden = !can3d; // no 3D on this device: keep the flat view
-    el('viewHint').hidden = !on;
-    canvas.setAttribute('aria-label', `${on ? '3D' : 'Top-down'} view of a four-way intersection with a signal on each approach`);
-  }
-  viewToggle.addEventListener('click', () => {
-    want3d = !want3d;
-    try { localStorage.setItem('view3d', want3d ? '1' : '0'); } catch (e) { /* ignore */ }
-    applyView();
+  // canvas in front only shows the labels. scene3d.js handles the switch and
+  // the dragging; the choice is remembered.
+  const view3d = Scene3D.addControls({
+    wrap: el('simView'), front: canvas, back: canvas3d, camera: Draw3D.camera,
+    init: () => Draw3D.init(canvas3d),
+    onChange: (on) => canvas.setAttribute('aria-label', `${on ? '3D' : 'Top-down'} view of a four-way intersection with a signal on each approach`),
   });
-  // The graphics chip can drop our drawing (a phone waking up, for example).
-  canvas3d.addEventListener('webglcontextlost', (event) => { event.preventDefault(); can3d = false; applyView(); });
-  canvas3d.addEventListener('webglcontextrestored', () => { can3d = Draw3D.init(canvas3d); applyView(); });
-
-  // Looking around: drag to turn, pinch (or the + and − buttons) to zoom.
-  // On a phone, one finger up or down still scrolls the page; two fingers tilt.
-  const fingers = new Map(); // active pointers: id → last position
-  const is3d = () => simView.classList.contains('is-3d');
-  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
-  canvas.addEventListener('pointerdown', (event) => {
-    if (!is3d() || event.button !== 0) return;
-    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener('pointermove', (event) => {
-    const last = fingers.get(event.pointerId);
-    if (!last || !is3d()) return;
-    const before = fingers.size === 2 ? spread() : 0;
-    const dx = event.clientX - last.x, dy = event.clientY - last.y;
-    last.x = event.clientX; last.y = event.clientY;
-    Draw3D.rotate(-dx * 0.007 / fingers.size, dy * 0.006 / fingers.size);
-    if (before) Draw3D.zoomBy(spread() / before);
-  });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(type, (event) => fingers.delete(event.pointerId));
-  }
-  // Pinching on a laptop trackpad arrives as "ctrl + wheel". Plain scrolling is left alone.
-  canvas.addEventListener('wheel', (event) => {
-    if (!is3d() || !event.ctrlKey) return;
-    event.preventDefault();
-    Draw3D.zoomBy(Math.exp(-event.deltaY * 0.01));
-  }, { passive: false });
-  canvas.addEventListener('keydown', (event) => {
-    const move = {
-      ArrowLeft: () => Draw3D.rotate(-0.1, 0), ArrowRight: () => Draw3D.rotate(0.1, 0),
-      ArrowUp: () => Draw3D.rotate(0, 0.08), ArrowDown: () => Draw3D.rotate(0, -0.08),
-      '+': () => Draw3D.zoomBy(1.2), '=': () => Draw3D.zoomBy(1.2), '-': () => Draw3D.zoomBy(1 / 1.2),
-    }[event.key];
-    if (!move || !is3d() || event.metaKey || event.ctrlKey) return;
-    event.preventDefault();
-    move();
-  });
-  el('zoomIn').addEventListener('click', () => Draw3D.zoomBy(1.3));
-  el('zoomOut').addEventListener('click', () => Draw3D.zoomBy(1 / 1.3));
-  el('viewReset').addEventListener('click', () => Draw3D.resetView());
-  applyView();
 
   // ---------- Number inputs (timing, volumes, discharge settings) ----------
   // Every input is checked against its min and max. A bad value is
@@ -1400,7 +1342,7 @@
     Draw.updateVehicles(state.sim, simDt);
 
     const view = Traffic.signalView(state.sim, state.t);
-    if (is3d()) Draw3D.render(ctx, scale, view, state.sim);
+    if (view3d.on()) Draw3D.render(ctx, scale, view, state.sim);
     else Draw.render(ctx, scale, view, state.sim);
     updateStatus(view);
 
