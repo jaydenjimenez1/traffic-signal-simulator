@@ -1154,3 +1154,82 @@ test('Corridor simulation: a green wave stops cars only at the first signal', (t
   t.ok('No coordination: more delay', z.delay > s.delay + 5);
   t.ok('No coordination: some cars meet red at signal 2', z.onGreen < 0.9);
 });
+
+/* ===================== Resting sensor light and time of day (Stage 19) ===================== */
+
+test('Resting sensor light: stays green until a car at the red starts the countdown', (t) => {
+  // Nobody around: N–S (φ2, φ6) keeps its green. An E car reaches the red at t = 40: the call.
+  // N cars cross at 39, 41 and 43. The latest end is 40 + G_max = 70, but the gap comes first:
+  //   43 + PT = 46. E–W green starts at 46 + 4 + 2 = 52; the E car crosses at 52 + 2 = 54.
+  //   φ4 ends at its minimum, 52 + 10 = 62, and the light returns to N–S at 68 and rests.
+  // At t = 42 the longest the E car could wait is (70 − 42) + 6 = 34 s.
+  const { sim, place, run, greens } = emptyActuatedSim();
+  sim.settings.rest = true;
+  place('N', 0, 'T', 39);
+  place('N', 0, 'T', 41);
+  place('N', 0, 'T', 43);
+  const e = place('E', 0, 'T', 40);
+  run(42);
+  t.close('Longest wait shown at t = 42', Traffic.signalView(sim, 42).toGreen.E, 34, 1e-9);
+  for (let time = 42.5; time <= 300; time += 0.5) Traffic.advance(sim, time);
+  t.close('φ2 ends 3 s after the last car', greens(2)[0].end, 46, 0.001);
+  t.close('φ4 starts', greens(4)[0].start, 52, 0.001);
+  t.close('E car crosses', e.depart, 54, 0.001);
+  t.close('φ4 ends at its minimum', greens(4)[0].end, 62, 0.001);
+  t.close('Back to N–S', greens(2)[1].start, 68, 0.001);
+  t.equal('…which then rests in green', greens(2)[1].end, null);
+  t.equal('Only one E–W green', greens(4).length, 1);
+});
+
+test('Resting sensor light: steady traffic can hold the green only until the countdown ends', (t) => {
+  // N cars cross every 2 s (always closer than PT = 3 s). E car at t = 40 → φ2 ends at 40 + 30 = 70.
+  const { sim, place, run, greens } = emptyActuatedSim();
+  sim.settings.rest = true;
+  for (let a = 5; a < 100; a += 2) place('N', 0, 'T', a);
+  const e = place('E', 0, 'T', 40);
+  run(90);
+  t.close('φ2 ends at call + G_max', greens(2)[0].end, 70, 1e-9);
+  t.close('E car crosses', e.depart, 78, 0.001);
+  t.equal('Counted as a max-out', sim.ctrl.stats.phases[2].maxOuts, 1);
+});
+
+test('Resting sensor light: push buttons', (t) => {
+  // Beside the resting green (E and W crosswalks, φ6 and φ2): WALK at once, no red needed.
+  // Across the main street (N crosswalk, φ4): the button is a call. At t = 50, φ2 has been
+  // quiet for long, so it ends right away: φ4 and WALK start at 50 + 6 = 56.
+  const s = stage10Settings('actuated');
+  s.passageTime = 3;
+  s.rest = true;
+  for (const p of [2, 4, 6, 8]) s.timing[p].minGreen = 10;
+  for (const id of ['N', 'S', 'E', 'W']) s.peds.volume[id] = 0;
+  const sim = Traffic.createSimulation(s);
+  const push = (id, arrive) => { const p = { id: 1, arrive, start: null, dir: 1 }; sim.peds.crosswalks[id].people.push(p); return p; };
+  const beside = push('W', 30), across = push('N', 50);
+  for (let time = 0.5; time <= 80; time += 0.5) Traffic.advance(sim, time);
+  t.close('Beside the green: walks at once', beside.start, 30, 1e-9);
+  t.close('Across: walks after the change', across.start, 56, 1e-9);
+});
+
+test('Time of day: traffic, direction and plans', (t) => {
+  // share(17) = 1.00; share(7.5) = (0.92 + 0.90) / 2 = 0.91
+  // Direction at 8 AM: N and W 1 + 0.2 = 1.2, S and E 0.8; at 5 PM the other way round.
+  //   At 7:30: 1 − 0.5 / 2 = 0.75 of the way → 1 + 0.2 × 0.75 = 1.15
+  // N through 450 at 7:30: 450 × 0.91 × 1.15 = 470.9 → 471; S 420 × 0.91 × 0.85 = 324.9 → 325
+  t.close('Share at 5 PM', Daytime.share(17), 1, 1e-12);
+  t.close('Share at 7:30 AM', Daytime.share(7.5), 0.91, 1e-9);
+  t.close('Midnight wraps', Daytime.share(23.5), (0.14 + 0.08) / 2, 1e-9);
+  t.close('N at 8 AM', Daytime.direction('N', 8), 1.2, 1e-9);
+  t.close('N at 5 PM', Daytime.direction('N', 17), 0.8, 1e-9);
+  t.close('S at noon', Daytime.direction('S', 12), 1, 1e-9);
+  const base = { N: { lanes: 3, L: 0, T: 450, R: 0 }, S: { lanes: 3, L: 0, T: 420, R: 0 } };
+  t.equal('N through at 7:30', Daytime.demandAt(base, 7.5).N.T, 471);
+  t.equal('S through at 7:30', Daytime.demandAt(base, 7.5).S.T, 325);
+  t.equal('11 PM', Daytime.periodAt(23).id, 'night');
+  t.equal('5:59 AM', Daytime.periodAt(5.99).id, 'night');
+  t.equal('6 AM', Daytime.periodAt(6).id, 'am');
+  t.equal('5:30 PM', Daytime.clock(17.5), '5:30 PM');
+  t.equal('Midnight', Daytime.clock(0), '12:00 AM');
+  // Busiest N volume inside the morning rush is at 8 AM: 450 × 0.90 × 1.2 = 486;
+  // just before, at 7:45: 450 × 0.905 × 1.175 = 478.5
+  t.equal('Design volume, morning', Daytime.designDemand(base, Daytime.periodAt(8)).N.T, 486);
+});
