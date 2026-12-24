@@ -33,7 +33,7 @@
         <li><a href="#what-it-is">What it is</a></li>
         <li><a href="#what-it-models">What it models</a></li>
         <li><a href="#how-one-vehicle-is-handled">How one vehicle is handled</a></li>
-        <li><a href="#ramp">The ramp metering page</a></li>
+        <li><a href="#ramp">The toll ramp and ramp meter page</a></li>
         <li><a href="#corridor">The corridor coordination page</a></li>
         <li><a href="#simplifying-assumptions">Simplifying assumptions</a></li>
         <li><a href="#limitations">Limitations</a></li>
@@ -151,8 +151,8 @@
     </section>
 
     <section class="card" id="ramp">
-      <h2>The ramp metering page</h2>
-      <p>A <a href="ramp.html">separate page</a> models a freeway on-ramp with a ramp meter, over a 2.5-hour peak period.</p>
+      <h2>The toll ramp and ramp meter page</h2>
+      <p>A <a href="ramp.html">separate page</a> models an Orlando-style toll ramp joining a freeway, with an optional ramp meter, over a 2.5-hour peak period.</p>
       <ul>
         <li><b>Freeway:</b> 2 miles before the merge and 0.5 mile after it, cut into cells as long as a car travels at free-flow
           speed in 4 s (0.072 mi at 65 mph). Every 4 s each cell passes on what it can send (its cars, up to capacity) but no more
@@ -164,7 +164,12 @@
         <li><b>Demand:</b> mainline and ramp demand at a shoulder level (70%) for 30 minutes, rising over 15 minutes to the peak hour,
           then falling over 15 minutes and staying at the shoulder level until 2.5 h. Cars that can’t enter the 2-mile map wait in a
           queue past its edge, and their delay is counted.</li>
-        <li><b>Ramp:</b> a queue in front of the meter with room for L<sub>r</sub>·n<sub>r</sub> / 25 ft cars. Beyond that, the queue
+        <li><b>Toll plaza:</b> cash booths beside one E-PASS lane per ramp lane, an all-electronic gantry, or no toll. A cash booth
+          serves 350 cars/h, an E-PASS lane between booths 1,200, and a lane under a gantry 1,800 (approximate values from the Texas A&amp;M
+          Transportation Institute). The ramp can never send more than the plaza serves, so a slow plaza meters the ramp by accident.</li>
+        <li><b>Merge lane:</b> ramp cars drive beside the freeway for L<sub>A</sub> feet (1,200 by default), then a 300 ft taper. Its length
+          sets the HCM merge density and its grade. It doesn't change the capacity, which depends on the freeway lanes past the merge.</li>
+        <li><b>Ramp:</b> a queue in front of the toll plaza, where the meter lights also are, with room for L<sub>r</sub>·n<sub>r</sub> / 25 ft cars. Beyond that, the queue
           spills onto the city street.</li>
         <li><b>Meter:</b> none, a fixed rate, or a responsive (demand–capacity) meter that sets r = margin·Q − q<sub>up</sub> every 20 s
           from a detector 0.5 mi upstream. Rates stay between 240 and 900 veh/h per ramp lane (one car per green). An optional queue
@@ -180,8 +185,13 @@
         <li><b>How the 3D view places its cars.</b> It counts: car number n is drawn where exactly n cars have passed, N(x, t) = n (a
           cumulative count, or Moskowitz function). The road is squeezed, and the meter's light turns green once per car drawn, so it
           blinks about 4 times slower than the real one would. With extreme ramp traffic, cars can briefly overlap right at the merge.</li>
-        <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. The merge has no acceleration lane:
-          it is the cell where the ramp joins.</li>
+        <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. In the flow model the ramp joins in one cell;
+          the picture spreads the cars' lane changes along the merge lane, but that doesn't change the numbers.</li>
+        <li><b>One line for the toll plaza.</b> Cash and E-PASS drivers wait together, so a full cash side holds everyone up. The time spent
+          slowing down and paying isn't counted, only the time in line. On a real ramp, a meter usually stands past the plaza, not in it.</li>
+        <li><b>“Orlando-style” means the look and layout,</b> not one real ramp: a toll plaza on the ramp, E-PASS, and a long merge lane. The
+          Central Florida Expressway Authority stopped taking cash in 2025. Lanes that continue to the next exit, common there, aren't modeled.</li>
+        <li><b>The merge density uses hourly flows of cars only,</b> with no peak-hour or truck adjustment, and covers 2 to 4 freeway lanes.</li>
         <li><b>Breakdown is certain and instant.</b> In real traffic, breakdown is random: a merge near capacity may hold for a while
           or break down below it. Here it breaks down in the first 4 s that demand passes capacity, and recovers only after its queue clears.</li>
         <li><b>The same peak every time.</b> Demand follows a fixed shape with no randomness, so the results repeat exactly.</li>
@@ -470,6 +480,8 @@
           <tr><th>S = min(v<sub>f</sub> k, Q); R = min(Q, w (k<sub>j</sub> − k)); y = min(S<sub>up</sub>, R<sub>down</sub>)</th><td>Cell Transmission Model: send, receive, flow between cells</td></tr>
           <tr><th>Q<sub>drop</sub> = (1 − δ) Q</th><td>Merge discharge after breakdown</td></tr>
           <tr><th>r = Q − v<sub>up</sub>; r = margin·Q − q<sub>up</sub></th><td>Demand–capacity meter rate (fixed, and responsive every 20 s), 240–900 veh/h per lane</td></tr>
+          <tr><th>c<sub>toll</sub> = min(350 n<sub>b</sub> / P<sub>cash</sub>, 1200 n<sub>r</sub> / (1 − P<sub>cash</sub>)); 1800 n<sub>r</sub> all-electronic</th><td>Cars per hour the toll plaza can serve</td></tr>
+          <tr><th>D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub>; v<sub>12</sub> = P<sub>FM</sub> v<sub>up</sub></th><td>HCM merge density, graded A–F</td></tr>
           <tr><th>N<sub>store</sub> = L<sub>r</sub> n<sub>r</sub> / 25</th><td>Cars the ramp holds</td></tr>
           <tr><th>queue = (v<sub>ramp</sub> − r) T; wait ≈ queue / r</th><td>Input–output ramp queue and wait</td></tr>
           <tr><th>p = n<sub>r</sub> / (N + n<sub>r</sub>)</th><td>Ramp share of the merge when both sides are full</td></tr>
@@ -529,6 +541,7 @@
           chosen cycle, and the cycle with the most cars per hour;
           and Stage 11: freeway capacity, the flow–density diagram, ramp storage, the meter rate, the input–output queue,
           the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override;
+          and Stage 21: toll plaza capacity, a slow plaza that keeps the merge from breaking down, and the HCM merge density;
           and Stage 12: travel times, green-wave offsets, the spacing for alternate timing, bandwidth on hand-worked
           two-signal cases, the offset search, and a simulated green wave.</li>
         <li>Stage 12 check: on two signals with a green wave (C = 90 s, g = 45 s, 300 veh/h), every car reached signal 2 on green, the
@@ -536,6 +549,8 @@
           (red + queue clearance) / C = (45 + 9) / 90. On the default corridor, total delay was 17.9 vehicle-hours per hour with no
           coordination, 12.7 with the eastbound wave, 19.9 with the westbound wave (worse than none, because eastbound has more cars), and
           9.6 with the best offsets for both ways (bandwidths 20.9 s eastbound and 24.9 s westbound).</li>
+        <li>Stage 21 check: with one cash booth, half the drivers paying cash and no meter, the plaza serves 700 cars/h. Then
+          6,300 + 700 = 7,000 stays under 7,050, the merge never breaks down, and the longest toll line is 110.4 cars (110.42 by hand).</li>
         <li>Stage 11 check, ramp page defaults (3 lanes at 65 mph, 6,300 + 800 veh/h in the peak). No meter: the merge breaks down at
           minute 46 (hand calculation: 44.6 min, when demand passes 7,050 veh/h) and then discharges 6,362 veh/h in the peak hour
           against 6,345 from (1 − δ)Q; the back of the freeway queue moved 6.9 mph upstream against 6.86 mph from the shockwave formula.
@@ -583,10 +598,13 @@
           (Meter rates, demand–capacity metering, ramp storage and queue override.)</li>
         <li>Chung, K., J. Rudjanakanoknad and M. J. Cassidy. “Relation between traffic density and capacity drop at three freeway
           bottlenecks.” <i>Transportation Research Part B</i> 41(1), 2007. (The capacity drop after breakdown.)</li>
+        <li>Texas A&amp;M Transportation Institute. “<a href="https://policy.tti.tamu.edu/strategy/electronic-toll-collection-systems">Electronic Toll Collection Systems</a>.”
+          (Approximate cars per hour for cash, transponder and all-electronic lanes.)</li>
+        <li>Central Florida Expressway Authority. “<a href="https://www.cfxway.com/cashlesstolling/">Cashless Tolling</a>.” (The end of cash tolls, 2025.)</li>
         <li>Papageorgiou, M., H. Hadj-Salem and J.-M. Blosseville. “ALINEA: A local feedback control law for on-ramp metering.”
           <i>Transportation Research Record</i> 1320, 1991.</li>
         <li>Transportation Research Board. <i>Highway Capacity Manual: A Guide for Multimodal Mobility
-          Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds.)</li>
+          Analysis</i>, 7th ed. Washington, DC, 2022. (Signalized intersection control delay and LOS thresholds; merge segment density.)</li>
         <li>Transportation Research Board. <i>Highway Capacity Manual 2010</i> and <i>Highway Capacity Manual
           2000</i>. (Default lane utilization factors, right-turn equivalent E<sub>R</sub> = 1.18, protected left-turn
           equivalent E<sub>LP</sub> = 1.05, permitted left-turn critical headway 4.5 s and follow-up headway 2.5 s,

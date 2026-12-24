@@ -39,9 +39,10 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - A traffic level slider (25–250%) that scales every volume at once, and shows how far your timing can go
 - "Most cars per hour": tries every cycle length, charts cars per hour against delay, marks the least-delay
   and most-cars cycles, applies one with a click, and checks them in the simulation
-- A [ramp metering page](ramp.html): a freeway on-ramp in the Cell Transmission Model with merge capacity,
+- A [toll ramp and ramp meter page](ramp.html): an Orlando-style on-ramp with a toll plaza (cash booths and E-PASS lanes, or
+  all-electronic) and a long merge lane graded with the HCM merge density, in the Cell Transmission Model with merge capacity,
   capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
-  a 3D view of the merge, the meter or the whole freeway (or a flat view), charts over time, speed heatmaps, and your meter compared with no meter
+  a 3D view of the merge, the toll plaza or the whole freeway (or a flat view), charts over time, speed heatmaps, and your meter compared with no meter
 - A [corridor coordination page](corridor.html): 2–6 signals on one street with a common cycle and offsets, green waves
   in either direction or the best for both, progression bandwidth, a time-space diagram with car paths and green bands,
   a 3D street view where you can ride along with a car (or a flat view), and your offsets compared with no coordination
@@ -66,7 +67,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | File | Purpose |
 |---|---|
 | `index.html` | The simulator page |
-| `ramp.html` | The ramp metering page |
+| `ramp.html` | The toll ramp and ramp meter page |
 | `corridor.html` | The corridor coordination page |
 | `about.html` | What the model covers, its assumptions and limitations, formulas, references |
 | `css/style.css` | All styling: one set of colors, type and spacing for every page, on laptop and phone |
@@ -79,7 +80,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/daytime.js` | Time of day: hourly traffic, rush-hour direction, and the timing plan for each part of the day |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
-| `js/ramp.js` | Ramp metering: freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
+| `js/ramp.js` | Toll ramp: toll plaza capacity, merge density, freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
 | `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
 | `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
 | `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |
@@ -87,7 +88,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/draw.js` | Flat (top-down) drawing and car animation |
 | `js/scene3d.js` | The shared 3D tools in plain WebGL: shapes, light and shadows, camera, dragging and zooming |
 | `js/draw3d.js` | The intersection in 3D: the same cars, signals and people as the flat view |
-| `js/ramp3d.js` | The freeway and ramp in 3D: turns the flow model into cars by counting them |
+| `js/ramp3d.js` | The freeway, toll plaza and merge lane in 3D: turns the flow model into cars by counting them |
 | `js/corridor3d.js` | The corridor street in 3D: lined-up cars, green waves on the road, the follow camera |
 | `js/app.js` | Connects inputs, the simulation clock and the display |
 | `tests/` | Test runner, hand-calculated tests, and the results page |
