@@ -165,7 +165,7 @@ const Ramp = (function () {
 
     let rate = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? lim.max : rampCap;
     let qRamp = 0, qOrigin = 0;
-    let cumRampIn = 0, cumRampOut = 0;
+    let cumRampIn = 0, cumRampOut = 0, cumMain = 0; // running counts: ramp arrivals, ramp cars merged, freeway cars past the merge
     const rampIn = [], rampOut = [];              // cumulative counts each step, for FIFO waits
     const series = [];                            // one row per minute
     const cells = [];                             // speeds per cell, one row per 20 s
@@ -242,7 +242,7 @@ const Ramp = (function () {
       n[m] += yRamp * h;
       qOrigin = Math.max(0, qOrigin + (vUp - y[0]) * h);
       qRamp = Math.max(0, qRamp + (vRamp - yRamp) * h);
-      cumRampIn += vRamp * h; cumRampOut += yRamp * h;
+      cumRampIn += vRamp * h; cumRampOut += yRamp * h; cumMain += y[m] * h;
       arrived += (vUp + vRamp) * h; departed += y[nCells] * h;
       rampIn.push(cumRampIn); rampOut.push(cumRampOut);
 
@@ -280,6 +280,7 @@ const Ramp = (function () {
         cells.push({
           t: (t + DT) / 60, speed: n.map((x) => speedOf(x / dx)), density: n.map((x) => x / dx),
           queue: qRamp, rate: meterRate, override: overrideOn, broken, rampFlow: yRamp, origin: qOrigin,
+          cumMain, cumRampIn, cumRampOut,           // the 3D view places its cars with these
         });
       }
     }

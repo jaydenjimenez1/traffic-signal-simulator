@@ -141,27 +141,7 @@ const Corridor3D = (function () {
   function frameStreet(lay, aspect) {
     camera.setHome({ yaw: aspect < 1.5 ? 0.75 : 0.28, pitch: aspect < 1.5 ? 0.75 : 0.62, zoom: 1 });
     camera.reset();
-    camera.target = [0, 0, 0];
-    camera.shift[0] = camera.shift[1] = 0;
-    const corners = [];
-    for (const x of [-lay.halfX, lay.halfX]) for (const z of [-HALF_Z, HALF_Z]) for (const y of [-14, 50]) corners.push([x, y, z]);
-    let near = 200, far = 40000, box = null;
-    const measure = (distance) => {
-      camera.distance = distance;
-      camera.update(aspect);
-      const pts = corners.map((c) => camera.toScreen(...c));
-      if (pts.some((p) => !p.visible)) return null;
-      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-    };
-    for (let i = 0; i < 24; i++) { // halve the search range until we have it
-      const mid = (near + far) / 2;
-      box = measure(mid);
-      if (box && box.x1 - box.x0 < 0.97 && box.y1 - box.y0 < 0.86) far = mid; else near = mid;
-    }
-    box = measure(far);
-    camera.shift[0] = 1 - (box.x0 + box.x1);       // then center it
-    camera.shift[1] = box.y0 + box.y1 - 1;
+    camera.fit([-lay.halfX, lay.halfX], [-HALF_Z, HALF_Z], [-14, 50], aspect);
   }
 
   // ---------- Things that never move ----------
@@ -349,12 +329,10 @@ const Corridor3D = (function () {
     ctx.textBaseline = 'alphabetic';
   }
 
-  // Slide the camera along the street: +1 = toward the right of the picture
   function slide(step) {
     if (follow || !scene) return;
     const reach = Number(scene.key.split(',')[0]);
-    const x = camera.target[0] + (step * Math.sign(Math.cos(camera.yaw)) * 0.2 * camera.distance) / camera.zoom;
-    camera.target[0] = Math.min(reach, Math.max(-reach, x));
+    camera.slide(step, -reach, reach);
   }
   function resetView() {
     camera.reset();

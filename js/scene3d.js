@@ -1,6 +1,6 @@
 /*
- * scene3d.js — the 3D toolbox shared by the intersection (draw3d.js) and the
- * corridor street (corridor3d.js).
+ * scene3d.js — the 3D toolbox shared by the intersection (draw3d.js), the
+ * corridor street (corridor3d.js) and the freeway ramp (ramp3d.js).
  *
  * It uses WebGL, the 3D drawing tool built into every modern browser, so
  * there is no library to load. Nothing here knows about traffic.
@@ -260,6 +260,7 @@ const Scene3D = (function () {
     varying vec3 vNormal, vWorld; varying vec4 vColor;
     uniform vec3 uPaint, uSun;
     uniform vec2 uHalf;     // half the size of the scene (x, z)
+    uniform float uMiddle;  // x of the scene's middle
     uniform float uGlow;    // 1 = a lit lamp: full color, no shading
     uniform float uAlpha;   // below 1 = see-through
     uniform float uShadow;  // 1 = we are painting a shadow
@@ -267,7 +268,7 @@ const Scene3D = (function () {
     uniform sampler2D uRoad;
     void main() {
       // Nothing shows past the edge of the scene, so cars slide in and out neatly.
-      if (abs(vWorld.x) > uHalf.x + 0.05 || abs(vWorld.z) > uHalf.y + 0.05) discard;
+      if (abs(vWorld.x - uMiddle) > uHalf.x + 0.05 || abs(vWorld.z) > uHalf.y + 0.05) discard;
       if (uShadow > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.26); return; }
       vec3 base = mix(vColor.rgb, uPaint, vColor.a);
       if (uGround > 0.5) base = texture2D(uRoad, vWorld.xz / (2.0 * uHalf) + 0.5).rgb;
@@ -302,7 +303,7 @@ const Scene3D = (function () {
     }
     gl.useProgram(program);
     const loc = {};
-    for (const name of ['uModel', 'uCamera', 'uPaint', 'uSun', 'uHalf', 'uGlow', 'uAlpha', 'uShadow', 'uGround', 'uRoad']) loc[name] = gl.getUniformLocation(program, name);
+    for (const name of ['uModel', 'uCamera', 'uPaint', 'uSun', 'uHalf', 'uMiddle', 'uGlow', 'uAlpha', 'uShadow', 'uGround', 'uRoad']) loc[name] = gl.getUniformLocation(program, name);
     for (const name of ['aPos', 'aNormal', 'aColor']) {
       loc[name] = gl.getAttribLocation(program, name);
       gl.enableVertexAttribArray(loc[name]);
@@ -373,6 +374,7 @@ const Scene3D = (function () {
     /*
      * Draw one frame. `scene` holds:
      *   half: [x, z] half-size of the scene     camera: the camera matrix
+     *   middle: x of the scene's middle (0 if left out)
      *   road: true to use the picture from setRoad on the ground
      *   solid, tall: fixed meshes (tall ones cast shadows)
      *   flats: items painted on the road (alpha below 1 = see-through)
@@ -384,6 +386,7 @@ const Scene3D = (function () {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       gl.uniformMatrix4fv(loc.uCamera, false, scene.camera);
       gl.uniform2f(loc.uHalf, scene.half[0], scene.half[1]);
+      gl.uniform1f(loc.uMiddle, scene.middle || 0);
 
       // 1. The ground and what's painted on it
       if (scene.road) {
@@ -449,6 +452,33 @@ const Scene3D = (function () {
         lens[9] = -shift[1] / cam.zoom;
         matrix = multiply(lens, lookAt(eye, cam.target));
         return matrix;
+      },
+      // Back up until a whole box (x, y and z ranges) fits in the picture, then center it.
+      fit(xs, zs, ys, aspect) {
+        cam.target = [(xs[0] + xs[1]) / 2, 0, (zs[0] + zs[1]) / 2];
+        shift[0] = shift[1] = 0;
+        const corners = xs.flatMap((x) => zs.flatMap((z) => ys.map((y) => [x, y, z])));
+        const measure = (distance) => {
+          cam.distance = distance;
+          cam.update(aspect);
+          const pts = corners.map((c) => cam.toScreen(...c));
+          if (pts.some((p) => !p.visible)) return null;
+          const px = pts.map((p) => p.x), py = pts.map((p) => p.y);
+          return { x0: Math.min(...px), x1: Math.max(...px), y0: Math.min(...py), y1: Math.max(...py) };
+        };
+        let near = 200, far = 40000;
+        for (let i = 0; i < 24; i++) { // halve the search range until we have it
+          const mid = (near + far) / 2, box = measure(mid);
+          if (box && box.x1 - box.x0 < 0.97 && box.y1 - box.y0 < 0.86) far = mid; else near = mid;
+        }
+        const box = measure(far);
+        shift[0] = 1 - (box.x0 + box.x1);
+        shift[1] = box.y0 + box.y1 - 1;
+      },
+      // Move along the street: +1 = toward the right of the picture
+      slide(step, lo, hi) {
+        const x = cam.target[0] + (step * Math.sign(Math.cos(cam.yaw)) * 0.2 * cam.distance) / cam.zoom;
+        cam.target[0] = clamp(x, lo, hi);
       },
       // Where a 3D point lands in the picture: 0–1 across, 0–1 down
       toScreen(x, y, z) {

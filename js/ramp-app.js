@@ -328,6 +328,8 @@
 
   // ---------- Animation ----------
   const canvas = el('freeway');
+  const canvas3d = el('freeway3d');
+  let in3d = false;           // set by the 3D / flat switch at the bottom of this file
   const ctx = canvas.getContext('2d');
   let geo = null;
   let particles = [];         // { lane, x (mi from the left edge) } — each dot stands for CARS_PER_DOT cars
@@ -336,10 +338,11 @@
   let spawnCarry = 0;
 
   function layout() {
-    const w = canvas.clientWidth, h = Math.round(w * (w < 520 ? 0.72 : 0.5));
+    const w = canvas.clientWidth, h = Math.round(w * (in3d ? (w < 520 ? 0.95 : 0.7) : (w < 520 ? 0.72 : 0.5)));
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     canvas.style.height = `${h}px`;
+    canvas3d.width = canvas.width; canvas3d.height = canvas.height;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const r = runs.mine;
     const lenMi = (r.nUp + r.nDown) * r.dx;
@@ -424,6 +427,42 @@
     if (!runs || !geo) return;
     const run = runs[view.scenario];
     const row = rowAt(run, view.min);
+    if (in3d) draw3d(run, row); else drawFlat(run, row);
+    describe(run, row);
+  }
+
+  function draw3d(run, row) {
+    const g = geo;
+    Ramp3D.render(run, { canvas: canvas3d, ctx, w: g.w, h: g.h, t: view.min * 60, row, speedColor: (s) => speedColor(s, params.ffs) });
+    const label = (what, text, bold) => {
+      const at = Ramp3D.labelSpot(what, g.w, g.h);
+      if (!at.visible) return;
+      ctx.font = `${bold ? '600 ' : ''}11px system-ui, sans-serif`;
+      const half = ctx.measureText(text).width / 2;
+      boxedText(text, Math.max(8, Math.min(g.w - 2 * half - 8, at.x - half)), at.y, 'left', bold);
+    };
+    label('merge', 'Merge', true);
+    label('meter', `Ramp queue: ${fmt(row.queue)} of ${fmt(run.store)} cars`);
+    if (row.queue > run.store) label('street', `⚠ Queue on the street: ${fmt(row.queue - run.store)} cars`, true);
+    banner(row, g.h - 30);
+  }
+
+  // The dark box: time, which meter, and how the merge is doing
+  function banner(row, y) {
+    const p = params;
+    const label = view.scenario === 'mine' ? (p.meter === 'none' ? 'No meter' : p.meter === 'fixed' ? 'Fixed-rate meter' : 'Responsive meter') : 'No meter';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    const status = row.broken ? 'Merge broken down' : 'Merge flowing';
+    const text = `${clock(view.min)} · ${label} · ${status}`;
+    const tw = ctx.measureText(text).width + 16;
+    ctx.fillStyle = 'rgba(15,23,42,0.85)'; roundRect(geo.w - tw - 8, y, tw, 22, 6); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(text, geo.w - tw, y + 15);
+  }
+
+  const cycleOf = (row) => (3600 * params.rampLanes) / Math.max(1, row.rate); // seconds per green in each lane
+
+  function drawFlat(run, row) {
     const g = geo, p = params;
     ctx.clearRect(0, 0, g.w, g.h);
     ctx.fillStyle = '#eef2e6'; ctx.fillRect(0, 0, g.w, g.h);
@@ -470,7 +509,7 @@
     const sx = mx + 10, sy = my - 4;
     ctx.fillStyle = '#1f2937'; roundRect(sx, sy - 18, 12, 26, 3); ctx.fill();
     const meterOn = p.meter !== 'none' && view.scenario === 'mine';
-    const cycleS = (3600 * p.rampLanes) / Math.max(1, row.rate);
+    const cycleS = cycleOf(row);
     const greenNow = meterOn && row.queue > 0.5 ? ((view.min * 60) % cycleS) < Math.min(2, cycleS / 2) : meterOn;
     ctx.fillStyle = meterOn && !greenNow ? '#ef4444' : '#3a3f47'; ctx.beginPath(); ctx.arc(sx + 6, sy - 11, 4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = meterOn && greenNow ? '#22c55e' : '#3a3f47'; ctx.beginPath(); ctx.arc(sx + 6, sy + 1, 4, 0, Math.PI * 2); ctx.fill();
@@ -506,25 +545,22 @@
     ctx.textAlign = 'left';
     ctx.strokeStyle = '#191919'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(g.mergeX, g.roadTop - 4); ctx.lineTo(g.mergeX, g.roadBottom + 4); ctx.stroke(); ctx.setLineDash([]);
-    // Banner
-    const label = view.scenario === 'mine' ? (p.meter === 'none' ? 'No meter' : p.meter === 'fixed' ? 'Fixed-rate meter' : 'Responsive meter') : 'No meter';
-    ctx.font = '600 12px system-ui, sans-serif';
-    const status = row.broken ? 'Merge broken down' : 'Merge flowing';
-    const text = `${clock(view.min)} · ${label} · ${status}`;
-    const tw = ctx.measureText(text).width + 16;
-    ctx.fillStyle = 'rgba(15,23,42,0.85)'; roundRect(g.w - tw - 8, 6, tw, 22, 6); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.fillText(text, g.w - tw, 21);
+    banner(row, 6);
     ctx.fillStyle = '#191919'; ctx.font = '11px system-ui, sans-serif';
     boxedText(`Ramp queue: ${fmt(row.queue)} of ${fmt(run.store)} cars`, Math.min(g.w - 8, mx + 70), my + 30, 'right'); // beside the meter
 
-    // Text under the canvas
+  }
+
+  // Text under the picture
+  function describe(run, row) {
+    const p = params;
     const rateText = view.scenario === 'mine' && p.meter !== 'none'
-      ? `meter lets on ${fmt(row.rate)} cars/h (one car per lane every ${fmt(cycleS, 1)} s)${row.override ? ', override on' : ''}`
+      ? `meter lets on ${fmt(row.rate)} cars/h (one car per lane every ${fmt(cycleOf(row), 1)} s)${row.override ? ', override on' : ''}`
       : 'no meter';
     const mergeSpeed = row.speed[run.merge];
     el('liveText').textContent = `Minute ${fmt(view.min)}: merge speed ${fmt(mergeSpeed)} mph, ${fmt(row.queue)} cars on the ramp, ${rateText}.` +
       (row.origin > 1 ? ` The freeway queue runs past the left edge (${fmt(row.origin)} more cars).` : '') +
-      ` Each dot is about ${CARS_PER_DOT} cars.`;
+      ` Each ${in3d ? 'car shown' : 'dot'} stands for about ${CARS_PER_DOT} cars.`;
   }
 
   let last = null;
@@ -536,7 +572,7 @@
       const dtMin = (dtReal * view.speed) / 60;
       view.min += dtMin;
       if (view.min >= 150) { view.min = 0; resetParticles(); }
-      else stepParticles(dtMin);
+      else if (!in3d) stepParticles(dtMin);
       el('clock').value = view.min;
       el('clockOut').textContent = clock(view.min);
       moveNowLines();
@@ -566,6 +602,22 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => { if (runs) { renderCharts(); resetParticles(); } }, 150);
   });
+
+  // ---------- 3D view or flat view ----------
+  // scene3d.js handles the switch, dragging and zooming; ramp3d.js draws.
+  Scene3D.addControls({
+    wrap: el('freewayView'), front: canvas, back: canvas3d, camera: Ramp3D.camera,
+    init: () => Ramp3D.init(canvas3d),
+    onChange: (on, justMoved) => {
+      in3d = on;
+      if (!runs) return; // the first run draws everything
+      if (justMoved) draw(); else resetParticles();
+    },
+  });
+  el('cameraMode').addEventListener('change', () => { Ramp3D.setMode(el('cameraMode').value); draw(); });
+  el('slideLeft').addEventListener('click', () => { Ramp3D.slide(-1); draw(); });
+  el('slideRight').addEventListener('click', () => { Ramp3D.slide(1); draw(); });
+  el('viewReset').addEventListener('click', () => { Ramp3D.resetView(); draw(); });
 
   // ---------- Start ----------
   showMeterFields();
