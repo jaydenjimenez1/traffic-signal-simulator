@@ -5,17 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic Signal Simulator</title>
   <meta name="description" content="Interactive fixed-time traffic signal timing simulator for a four-way intersection with multiple lanes, turning movements, NEMA ring-and-barrier phasing and protected or permitted left turns.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='1' width='16' height='30' rx='8' fill='%2315201b'/%3E%3Ccircle cx='16' cy='8' r='4' fill='%23ef4444'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23facc15'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%2322c55e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <script src="js/show-math.js"></script>
-  <header class="site-header">
-    <div class="wrap header-row">
-      <div>
-        <h1>Traffic Signal Simulator</h1>
-        <p class="tagline">Watch cars at a four-way traffic light, change the timing, and see how long everyone waits</p>
-      </div>
-      <div class="header-tools">
+  <header class="topbar">
+    <div class="wrap topbar-row">
+      <a class="brand" href="./"><svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true"><rect width="34" height="16" rx="8" fill="#15201b"/><circle cx="8" cy="8" r="3.6" fill="#ef4444"/><circle cx="17" cy="8" r="3.6" fill="#facc15"/><circle cx="26" cy="8" r="3.6" fill="#22c55e"/></svg> Traffic Signal Simulator</a>
       <nav class="site-nav" aria-label="Site">
         <a href="./" aria-current="page">Simulator</a>
         <a href="ramp.html">Ramp meter</a>
@@ -23,10 +21,13 @@
         <a href="about.html">About</a>
         <a href="tests/">Tests</a>
       </nav>
-        <button class="math-toggle" type="button" data-math-toggle aria-pressed="false">Show the math</button>
-      </div>
+      <button class="math-toggle" type="button" data-math-toggle aria-pressed="false">Show the math</button>
     </div>
   </header>
+  <div class="wrap page-head">
+    <h1>Time a four-way traffic light</h1>
+    <p class="tagline">Change the lights, the lanes and the traffic, and see how long everyone waits</p>
+  </div>
 
   <main class="wrap layout">
     <section class="card full intro">
@@ -40,7 +41,8 @@
     </section>
 
     <!-- ===== The intersection animation ===== -->
-    <section class="card sim-card">
+    <div class="sim-column"><!-- lets the picture stay in view beside the settings -->
+    <section class="card sim-card scene-card">
       <div class="sim-view" id="simView">
         <canvas id="scene3d" class="scene3d" aria-hidden="true"></canvas>
         <canvas id="intersection" role="img" tabindex="0"
@@ -67,6 +69,7 @@
         </label>
       </div>
     </section>
+    </div>
 
     <!-- ===== Timing inputs ===== -->
     <section class="card controls-card">

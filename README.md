@@ -65,7 +65,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `ramp.html` | The ramp metering page |
 | `corridor.html` | The corridor coordination page |
 | `about.html` | What the model covers, its assumptions and limitations, formulas, references |
-| `css/style.css` | All styling (responsive layout) |
+| `css/style.css` | All styling: one set of colors, type and spacing for every page, on laptop and phone |
 | `js/signal.js` | Ring-and-barrier signal timing: phase order, barriers, cycle length, what each approach sees at time t |
 | `js/traffic.js` | Traffic model: arrivals, lane choice, queues, discharge, gap acceptance, delay, cycle failures |
 | `js/performance.js` | HCM formulas: capacity, v/c, uniform and incremental delay, LOS |
