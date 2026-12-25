@@ -12,8 +12,8 @@
  * To keep it readable, each car drawn stands for 4 cars, and distances along
  * the road are squeezed.
  *
- * Ramp cars stop (or roll) through the toll plaza, speed up in the merge lane
- * beside the freeway, and each one moves over at its own spot.
+ * Cash cars pause at the booth, and E-PASS cars roll past in their own lane.
+ * Then they speed up in the merge lane beside the freeway, and each one moves over at its own spot.
  *
  * COORDINATES: x = east (the way traffic drives), z = south, y = up. x = 0 is
  * the merge; z = 0 is the freeway's right-hand edge.
@@ -21,18 +21,20 @@
 const Ramp3D = (function () {
   const { Mesh, place, multiply, tree, pine, house, flatBuilding, CAR_LEN, MAST_Y, COLORS } = Scene3D;
   const CARS_EACH = 4;             // each car drawn stands for this many
-  const LANE = 26, RAMP_LANE = 22, BOOTH_LANE = 26; // lane widths
+  const LANE = 26, RAMP_LANE = 22, BOOTH_SHIFT = 10; // lane widths; the cash lane bends out this far around its booth
   const JAM_GAP = 22;              // drawn front to front at jam density (the model never packs cars quite that tight)
   const RAMP_GAP = 28;             // front to front in the ramp queue
   const RAMP_Z = 76, STREET_Z = 212, HALF_Z = 290;
   const METER_X = -330;            // the stop line: toll plaza and meter lights
   const TURN = 130;                // length of the curve from the street onto the ramp
-  const RAMP_SPEED = 12;           // scene units per second on the ramp
+  const RAMP_SPEED = 15;           // scene units per second on the ramp
   const MERGE_S = 22;              // seconds from the stop line to the merge
-  const PAY_S = 9;                 // a cash car stops this long at the booth when there is no line
+  // A cash car stops about 10 s (3600 / 350). Each car drawn stands for 4, so it stops 4 times as long.
+  const PAY_S = (CARS_EACH * 3600) / Ramp.CASH_CAP;
   const EAST = -Math.PI / 2;
   const PAINT = ['#f4f4f2', '#c9ced4', '#8b949e', '#dfe3e6', '#a33a3a', '#4b5563'];
-  const RAMP_PAINT = ['#facc15', '#f0b90b', '#ffd84d'];
+  const RAMP_PAINT = ['#facc15', '#f0b90b', '#ffd84d'];       // cash (or no toll)
+  const EPASS_PAINT = ['#a88bff', '#9a7bf5', '#b9a2ff'];      // E-PASS, like the sign over its lane
 
   let engine = null, scene = null, framed = '', mode = 'merge';
   const camera = Scene3D.makeCamera({ yaw: 0.9, pitch: 0.5, distance: 900, maxZoom: 6 });
@@ -57,18 +59,18 @@ const Ramp3D = (function () {
       cell: run.dx * perMi, west: -run.nUp * run.dx * perMi, east: run.nDown * run.dx * perMi,
       rampStart: METER_X - queueLen,
       toll: p.toll === 'booths' ? 2 : p.toll === 'electronic' ? 1 : 0,
-      booths: p.toll === 'booths' ? p.booths : 0,
+      booths: p.toll === 'booths' ? 1 : 0,
       accel: (p.accelFt / 5280) * perMi, taper: (300 / 5280) * perMi,         // the merge lane, then its taper
     };
   }
   const laneZ = (lay, lane) => -(lay.lanes - lane - 0.5) * LANE; // lane 0 is the left lane
   // The street has as many eastbound lanes as the ramp, so its line can back up onto it
   const streetCars = (lay) => STREET_Z + 3 + lay.rampLanes * 10;
-  // How far the plaza has widened at x: 0 = normal ramp, 1 = all the booth lanes
+  // How far the plaza has widened at x: 0 = normal ramp, 1 = room for the booth
   const flare = (x) => (x < METER_X ? ease((x - METER_X + 135) / 85) : 1 - ease((x - METER_X - 25) / 150));
-  // Sideways position of a ramp lane, and of the booth lanes to its right
+  // Sideways position of a ramp lane, and of the cash lane at the booth
   const laneSide = (lay, lane) => (lane - (lay.rampLanes - 1) / 2) * RAMP_LANE;
-  const boothSide = (lay, b) => laneSide(lay, lay.rampLanes - 1) + (b + 1) * BOOTH_LANE;
+  const cashSide = (lay) => laneSide(lay, 1) + BOOTH_SHIFT;    // the cash lane is on the right
   // The middle of the ramp cars' path: street → ramp → merge lane beside the freeway
   function pathZ(lay, x) {
     if (x < METER_X) return streetCars(lay) + (RAMP_Z - streetCars(lay)) * ease((x - lay.rampStart + TURN) / TURN);
@@ -81,14 +83,14 @@ const Ramp3D = (function () {
     if (ready.has(run)) return ready.get(run);
     const m = run.merge, nCells = run.nUp + run.nDown;
     // One row every 20 s: running counts at every cell boundary
-    const first = { ...run.cells[0], cumMain: 0, cumRampIn: 0, cumRampOut: 0 };
+    const first = { ...run.cells[0], cumMain: 0, cumRampIn: 0, cumRampOut: 0, cumEIn: 0, cumEOut: 0, cumCIn: 0, cumCOut: 0 };
     const rows = [first, ...run.cells].map((c) => {
       const up = new Array(m + 1), down = new Array(nCells + 1);
       up[m] = c.cumMain;                                       // passed the merge on the freeway
       for (let i = m - 1; i >= 0; i--) up[i] = up[i + 1] + c.density[i] * run.dx;
       down[m] = c.cumMain + c.cumRampOut;                      // the same, plus the ramp's cars
       for (let i = m; i < nCells; i++) down[i + 1] = down[i] - c.density[i] * run.dx;
-      return { up, down, main: c.cumMain, out: c.cumRampOut, in: c.cumRampIn };
+      return { up, down, main: c.cumMain, out: c.cumRampOut, eIn: c.cumEIn, eOut: c.cumEOut, cIn: c.cumCIn, cOut: c.cumCOut };
     });
     const flow = { rows };
     // When does a running count reach n? (Counts only ever go up.)
@@ -118,22 +120,32 @@ const Ramp3D = (function () {
       if (lane === lanes - 1 && at >= 0) rightLane.push(at);
     }
 
-    // Ramp cars. Each one slips into a gap between two right-lane cars.
-    const whenIn = whenFn('in'), whenOut = whenFn('out');
-    // Cash cars use the booths, which branch off the right-hand ramp lane.
-    const booths = run.params.toll === 'booths' ? run.params.booths : 0;
-    const cashShare = booths ? Math.min(1, (run.params.cashPct / 100) * nR) : 0; // share of that lane's cars
-    let paid = 0, cashCars = 0;
-    const goes = Array.from({ length: nR + booths }, () => []);  // the cars through each plaza lane
+    // Ramp cars. With a cash lane there are two separate lines; otherwise the lanes share one.
+    const cashLane = run.params.toll === 'booths';
     const rampCars = [], gaps = new Map();
-    for (let j = 1, g = 0; j * CARS_EACH <= lastRow.in; j++) {
-      const arrive = whenIn(j * CARS_EACH), out = whenOut(j * CARS_EACH);
-      while (g < rightLane.length && rightLane[g] <= out) g++;
-      const car = { j, lane: j % nR, booth: -1, arrive, out, merge: out };
-      if (car.lane === nR - 1 && (paid += cashShare) >= 1 - 1e-9) { paid -= 1; car.booth = cashCars++ % booths; }
-      goes[car.booth < 0 ? car.lane : nR + car.booth].push(car);
-      rampCars.push(car);
-      if (out < Infinity) { if (!gaps.has(g)) gaps.set(g, []); gaps.get(g).push(car); }
+    const goes = Array.from({ length: nR }, () => []);          // the cars through each toll lane
+    for (const cash of cashLane ? [false, true] : [false]) {
+      const whenIn = whenFn(cash ? 'cIn' : 'eIn'), whenOut = whenFn(cash ? 'cOut' : 'eOut');
+      const share = cashLane ? 1 : nR;                          // lanes this line uses
+      for (let j = 1; j * CARS_EACH <= lastRow[cash ? 'cIn' : 'eIn']; j++) {
+        const arrive = whenIn(j * CARS_EACH), out = whenOut(j * CARS_EACH);
+        const car = { j, id: cash ? 5000 + j : j, cash, share, lane: cashLane ? Number(cash) : j % nR, arrive, out, merge: out };
+        car.rolls = !cash && out - arrive < 5;                  // no line and no booth: it never stops
+        car.line = arrive - MERGE_S - (cash ? PAY_S : 0);       // reaches the plaza (a cash car needs time to pay)
+        rampCars.push(car);
+        goes[car.lane].push(car);
+      }
+    }
+    // Each one slips into a gap between two right-lane cars.
+    let g = 0;
+    for (const car of [...rampCars].sort((p, q) => p.out - q.out)) {
+      while (g < rightLane.length && rightLane[g] <= car.out) g++;
+      if (car.out === Infinity) continue;
+      let pick = g;                                             // one car per gap, like a zipper: if it's taken, use the next
+      while (pick < g + 3 && gaps.has(pick)) pick++;
+      if (gaps.has(pick)) pick = g;                             // all taken (very heavy traffic): share one
+      if (!gaps.has(pick)) gaps.set(pick, []);
+      gaps.get(pick).push(car);
     }
     for (const [g, cars] of gaps) {
       const a = g > 0 ? rightLane[g - 1] : -Infinity, b = g < rightLane.length ? rightLane[g] : Infinity;
@@ -145,7 +157,14 @@ const Ramp3D = (function () {
     for (const car of rampCars) {
       car.total = car.merge < Infinity ? countAt(rows, car.merge, 'main') + countAt(rows, car.merge, 'out') : Infinity;
       car.go = car.out - MERGE_S;                              // leaves the line this early, to merge on time
-      if (car.booth >= 0 && car.out - car.arrive < 5) car.go += PAY_S; // no line: it still stops to pay
+    }
+    // If a cash car and an E-PASS car would merge close together, the cash car
+    // leaves the booth a little earlier or later so they don't meet on the curve.
+    const byMerge = rampCars.filter((c) => c.merge < Infinity).sort((p, q) => p.merge - q.merge);
+    for (let i = 1; i < byMerge.length; i++) {
+      const a = byMerge[i - 1], b = byMerge[i], tight = 10 - (b.merge - a.merge);
+      if (tight <= 0 || a.cash === b.cash) continue;
+      if (a.cash) a.go -= tight; else b.go += tight;
     }
     Object.assign(flow, { mainCars, rampCars, goes });
     ready.set(run, flow);
@@ -178,51 +197,50 @@ const Ramp3D = (function () {
     }
     // Ramp cars: approach, wait in line, then drive from the meter to the merge
     const queueAt = (car, time) => {                            // units behind the stop line
-      const rowsAhead = (car.j - countAt(rows, time + MERGE_S, 'out') / CARS_EACH) / run.params.rampLanes;
+      const rowsAhead = (car.j - countAt(rows, time + MERGE_S, car.cash ? 'cOut' : 'eOut') / CARS_EACH) / car.share;
       if (rowsAhead <= 0) return 0;
       const whole = Math.floor(rowsAhead);
       return (whole + clamp01((rowsAhead - whole - 0.6) / 0.4)) * RAMP_GAP; // wait, then move up one place
     };
     for (const car of flow.rampCars) {
-      const arrive = car.arrive - MERGE_S;
+      const arrive = car.line;
       if (t >= car.merge) {
         const s = find('down', m, nCells, car.total);
         if (s) {                                                // in the merge lane first, then over into its gap
           const from = lay.accel * (0.08 + 0.4 * noise(car.j + 0.3)), len = Math.min(100, lay.accel * 0.5);
           const z = (x) => LANE / 2 - LANE * ease((x - from) / len);
-          out.push({ x: s.x, z: z(s.x), lane: lay.lanes - 1, cell: s.cell, id: car.j, ramp: true, heading: Math.atan2(-1, (z(s.x + 3) - z(s.x - 3)) / 6) });
+          out.push({ x: s.x, z: z(s.x), lane: lay.lanes - 1, cell: s.cell, id: car.id, cash: car.cash, ramp: true, heading: Math.atan2(-1, (z(s.x + 3) - z(s.x - 3)) / 6) });
         }
         continue;
       }
       let x, side = laneSide(lay, car.lane), waiting = false;
       if (t >= car.go) {
         const part = clamp01((t - car.go) / (car.merge - car.go));
-        x = METER_X * (1 - part * (0.45 + 0.55 * part));        // speeding up
+        x = METER_X * (1 - part * (car.rolls ? 1 : 0.7 + 0.3 * part)); // rolling, or speeding up from a stop
         side *= 1 - ease(part * 1.6);                           // two ramp lanes become one
       } else {
         const wait = t < arrive ? Math.max(queueAt(car, t), queueAt(car, arrive) + RAMP_SPEED * (arrive - t)) : queueAt(car, t);
         x = METER_X - wait;
-        waiting = t >= arrive && (row.queue >= CARS_EACH || car.booth >= 0);
-        if (x < lay.west - 2 * CAR_LEN) break;                  // cars are in order: the rest are farther back
+        waiting = t >= arrive && !car.rolls;
+        if (x < lay.west - 2 * CAR_LEN) continue;
         side *= 0.9 + 0.1 * clamp01((x - lay.rampStart + TURN) / TURN); // street lanes are a little narrower
       }
-      const booth = (at) => (car.booth < 0 ? 0 : (boothSide(lay, car.booth) - laneSide(lay, car.lane)) * flare(at));
+      const booth = (at) => (car.cash ? BOOTH_SHIFT * flare(at) : 0);
       const slope = (pathZ(lay, x + 3) + booth(x + 3) - pathZ(lay, x - 3) - booth(x - 3)) / 6;
-      out.push({ x, z: pathZ(lay, x) + side + booth(x), cell: null, id: car.j, ramp: true, waiting, heading: Math.atan2(-1, slope) });
+      out.push({ x, z: pathZ(lay, x) + side + booth(x), cell: null, id: car.id, cash: car.cash, ramp: true, waiting, heading: Math.atan2(-1, slope) });
     }
     return out;
   }
 
-  // The light over each plaza lane. With a meter it turns green just as that
-  // lane's next car goes. Without one, only a booth stops cars, while they pay.
+  // The light over each toll lane. The cash lane's is red while a car pays. With
+  // a meter, each lane's light turns green just as its next car goes.
   function laneLight(run, lane, t, row) {
-    const cars = prepare(run).goes[lane] || [];
-    if (run.params.meter === 'none') {
-      if (run.params.toll !== 'booths') return null;
-      return cars.some((c) => c.booth >= 0 && t > c.arrive - MERGE_S && t < c.go) ? 'red' : 'green';
-    }
-    if (row.queue < CARS_EACH) return 'green';                  // nobody is waiting
-    return cars.some((c) => t > c.go - 1.5 && t < c.go + 5) ? 'green' : 'red';
+    const cars = prepare(run).goes[lane] || [], cash = run.params.toll === 'booths' && lane === 1;
+    const justWent = cars.some((c) => t > c.go - 1.5 && t < c.go + 5);
+    if (cash) return !justWent && cars.some((c) => t > c.line && t < c.go) ? 'red' : 'green';
+    if (run.params.meter === 'none') return run.params.toll === 'booths' ? 'green' : null;
+    const line = run.params.toll === 'booths' ? row.epass : row.queue;
+    return line < CARS_EACH || justWent ? 'green' : 'red';
   }
 
   // ---------- Things that never move ----------
@@ -245,7 +263,7 @@ const Ramp3D = (function () {
     // The ramp: a strip that follows the ramp cars' path
     const wide = (lay.rampLanes * RAMP_LANE) / 2 + 3;
     const halfWidth = (x) => (x < METER_X ? wide : wide + (LANE / 2 - wide) * ease((x - METER_X) / 230));
-    const boothWide = (x) => lay.booths * BOOTH_LANE * flare(x); // extra width on the right at the plaza
+    const boothWide = (x) => lay.booths * BOOTH_SHIFT * flare(x); // extra width on the right at the plaza
     const step = 10;
     for (let x = lay.rampStart - TURN; x < 0; x += step) {
       const x1 = Math.min(0, x + step), a = pathZ(lay, x), b = pathZ(lay, x1), wa = halfWidth(x), wb = halfWidth(x1), ea = boothWide(x), eb = boothWide(x1);
@@ -284,15 +302,14 @@ const Ramp3D = (function () {
     const frame = place(METER_X, 0, RAMP_Z, EAST);
     tall.m = frame;
     const sides = [];
-    for (let l = 0; l < lay.rampLanes; l++) sides.push(laneSide(lay, l));
-    for (let b = 0; b < lay.booths; b++) sides.push(boothSide(lay, b));
+    for (let l = 0; l < lay.rampLanes; l++) sides.push(lay.booths && l === 1 ? cashSide(lay) : laneSide(lay, l));
     const left = wide + 5, right = -(sides[sides.length - 1] + RAMP_LANE / 2 + 7);
     if (lay.toll === 2) {                                       // a roof over every lane, on posts, with booths under it
       tall.box(right, MAST_Y + 1, -36, left, MAST_Y + 5, 18, '#22394a');
       for (const z of [[-37, -36], [18, 19]]) tall.box(right, MAST_Y + 1.6, z[0], left, MAST_Y + 4.4, z[1], '*#4fdfee');
       for (const x of [right + 2, left - 2]) for (const z of [-30, 12]) tall.bar([x, 0, z], [x, MAST_Y + 1, z], 1.6, 1.6, '#8ba0ad', 8);
-      for (let b = 0; b < lay.booths; b++) {                    // each booth is on the driver's left
-        const x = -(boothSide(lay, b) - BOOTH_LANE / 2);
+      {                                                         // the booth stands between the lanes, on the cash driver's left
+        const x = -(cashSide(lay) - 15);
         solid.m = frame; solid.box(x - 3, 0.2, -46, x + 3, 1.8, 18, '#8fa6b3'); solid.m = null;
         tall.box(x - 2.6, 1.8, -20, x + 2.6, 7, -6, '#31566c');
         tall.box(x - 2.4, 7, -19.6, x + 2.4, 14, -6.4, '*#ffd98a');
@@ -300,7 +317,7 @@ const Ramp3D = (function () {
         tall.bar([x, 1.8, 12], [x, MAST_Y + 1, 12], 1.2, 1.2, '#8ba0ad', 8);
         tall.bar([x, 3, -45], [x, 9, -45], 1.8, 1.8, '#facc15', 8); // crash post at the front of the island
       }
-      sides.forEach((s, i) => tall.box(-s - 7, MAST_Y + 6, -36, -s + 7, MAST_Y + 13, -34.5, i < lay.rampLanes ? '*#8f6bff' : '*#f2b430')); // purple = E-PASS, amber = cash
+      sides.forEach((s, i) => tall.box(-s - 7, MAST_Y + 6, -36, -s + 7, MAST_Y + 13, -34.5, i === 0 ? '*#8f6bff' : '*#f2b430')); // purple = E-PASS, amber = cash
     } else {                                                    // a plain pole and arm for the meter lights
       tall.bar([right, 0, 16], [right, MAST_Y - 5, 16], 1.5, 1.1, '#8ba0ad', 8);
       tall.bar([right, MAST_Y - 8, 16], [wide - 8, MAST_Y - 8, 16], 1.1, 0.8, '#8ba0ad', 8);
@@ -390,16 +407,17 @@ const Ramp3D = (function () {
       flats.push({ mesh: meshes.flat, model: place(lay.west + c * lay.cell, 0.5, north, 0, lay.cell + 0.3, 1, -north), paint: speedColor(speed), glow: 1 });
     });
     // The line has outgrown the ramp: mark the part on the street in red
-    if (row.queue > run.store) {
+    if (row.spill > 0) {
       const end = lay.rampStart - TURN * 0.7;                   // where the cars turn off the street
-      const back = Math.max(lay.west, lay.rampStart - ((row.queue - run.store) / CARS_EACH / lay.rampLanes) * RAMP_GAP);
-      if (back < end) flats.push({ mesh: meshes.flat, model: place(back, 0.6, STREET_Z + 3, 0, end - back, 1, lay.rampLanes * 20), paint: '#dc3c3d', glow: 1, alpha: 0.6 });
+      const back = Math.max(lay.west, lay.rampStart - (Math.max(row.cash - run.laneStore, row.epass - run.laneStore) / CARS_EACH / (lay.booths ? 1 : lay.rampLanes)) * RAMP_GAP);
+      const cashOnly = lay.booths && row.epass <= run.laneStore;
+      if (back < end) flats.push({ mesh: meshes.flat, model: place(back, 0.6, STREET_Z + 3 + (cashOnly ? 20 : 0), 0, end - back, 1, (cashOnly ? 1 : lay.rampLanes) * 20), paint: '#dc3c3d', glow: 1, alpha: 0.6 });
     }
 
     for (const c of listCars(run, lay, t, row)) {
       if (c.x < lay.west || c.x - CAR_LEN > lay.east) continue;
       const model = place(c.x, 0.4, c.z, c.heading);
-      const paint = c.ramp ? RAMP_PAINT[c.id % 3] : PAINT[Math.floor(noise(c.id + 0.5) * PAINT.length)];
+      const paint = c.ramp ? (c.cash || !lay.toll ? RAMP_PAINT : EPASS_PAINT)[c.id % 3] : PAINT[Math.floor(noise(c.id + 0.5) * PAINT.length)];
       const slow = c.waiting || (c.cell !== null && row.speed[c.cell] < 0.6 * run.params.ffs);
       items.push({ mesh: noise(c.id + 0.7) < 0.3 ? meshes.suv : meshes.sedan, model, paint, shadow: true });
       items.push({ mesh: meshes.tail, model, paint: slow ? '#ff2d2d' : '#8f1d1d', glow: slow ? 1 : 0 });

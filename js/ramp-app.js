@@ -35,9 +35,9 @@
     }
     params.mainLanes = Math.round(params.mainLanes);
     params.rampLanes = Math.round(params.rampLanes);
-    params.booths = Math.round(params.booths);
     params.meter = el('meter').value;
     params.toll = el('toll').value;
+    if (params.toll === 'booths') params.rampLanes = 2; // one cash lane, one E-PASS lane
     params.override = el('override').checked;
     errorBox.hidden = !bad.length;
     errorBox.textContent = bad.join('. ');
@@ -47,6 +47,7 @@
   function showMeterFields() {
     const m = el('meter').value;
     document.querySelectorAll('.toll-booths').forEach((e) => { e.hidden = el('toll').value !== 'booths'; });
+    document.querySelectorAll('.toll-other').forEach((e) => { e.hidden = el('toll').value === 'booths'; });
     document.querySelectorAll('.meter-fixed').forEach((e) => { e.hidden = m !== 'fixed'; });
     document.querySelectorAll('.meter-resp').forEach((e) => { e.hidden = m !== 'responsive'; });
     document.querySelectorAll('.meter-any').forEach((e) => { e.hidden = m === 'none'; });
@@ -98,7 +99,10 @@
       ['Merge jammed', bd(a), bd(b), a.brokenMin, b.brokenMin],
       ['Longest jam on the freeway', `${fmt(a.maxBackMi, 1)} mi`, `${fmt(b.maxBackMi, 1)} mi`, a.maxBackMi, b.maxBackMi],
       ['Most cars waiting on the ramp', `${fmt(a.maxQueue)} of ${fmt(store)} cars`, `${fmt(b.maxQueue)} cars`, a.maxQueue, b.maxQueue],
-      ['Longest ramp wait', `${fmt(a.maxWaitMin, 1)} min`, `${fmt(b.maxWaitMin, 1)} min`, a.maxWaitMin, b.maxWaitMin],
+      ...(params.toll === 'booths' ? [
+        ['Longest wait, cash lane', `${fmt(a.cashWaitMin, 1)} min`, `${fmt(b.cashWaitMin, 1)} min`, a.cashWaitMin, b.cashWaitMin],
+        ['Longest wait, E-PASS lane', `${fmt(a.epassWaitMin, 1)} min`, `${fmt(b.epassWaitMin, 1)} min`, a.epassWaitMin, b.epassWaitMin],
+      ] : [['Longest ramp wait', `${fmt(a.maxWaitMin, 1)} min`, `${fmt(b.maxWaitMin, 1)} min`, a.maxWaitMin, b.maxWaitMin]]),
       ['Ramp line backed onto the street', `${fmt(a.spillMin)} min`, `${fmt(b.spillMin)} min`, a.spillMin, b.spillMin],
       ['Override on', params.meter === 'none' ? '–' : `${fmt(a.overrideMin)} min`, '–', 0, 0],
     ];
@@ -115,11 +119,11 @@
 
   function summary(a, b) {
     const p = params;
-    const cap = Ramp.tollCapacity(p).cap;
-    if (b.breakdownMin === null && p.ramp > cap) {
-      return `<b>The toll plaza is acting like a meter.</b> It can only serve ${fmt(cap)} of the ${fmt(p.ramp)} ramp cars per hour, so even with no meter
-        ${fmt(p.upstream)} + ${fmt(cap)} = ${fmt(p.upstream + cap)} cars/h reach the merge, and it never breaks down. The price is the line at the plaza:
-        up to ${fmt(b.maxQueue)} cars and ${fmt(b.maxWaitMin, 1)} min with no meter.`;
+    const served = Ramp.tollServed(p, p.ramp);
+    if (b.breakdownMin === null && p.ramp > served) {
+      return `<b>The toll plaza is acting like a meter.</b> It can only serve ${fmt(served)} of the ${fmt(p.ramp)} ramp cars per hour, so even with no meter
+        ${fmt(p.upstream)} + ${fmt(served)} = ${fmt(p.upstream + served)} cars/h reach the merge, and it never breaks down. The price is the line at the plaza:
+        up to ${fmt(b.maxWaitMin, 1)} min${p.toll === 'booths' ? ` for cash drivers and ${fmt(b.epassWaitMin, 1)} min for E-PASS drivers` : ''} with no meter.`;
     }
     if (b.breakdownMin === null) {
       return `Without a meter, the merge never breaks down: mainline + ramp at the peak is ${fmt(p.upstream + p.ramp)} cars/h, within its capacity of
@@ -142,11 +146,17 @@
   function rampFlowNow(p) { // cars per hour that get onto the freeway in the busiest hour
     const lim = Ramp.rateLimits(p), Q = Ramp.diagram(p).Q;
     const meter = p.meter === 'none' ? Infinity : p.meter === 'fixed' ? p.rate : Ramp.responsiveRate(Q, p.margin, p.upstream, lim);
-    return Math.min(p.ramp, meter, Ramp.tollCapacity(p).cap);
+    return Math.min(meter, Ramp.tollServed(p, p.ramp));
   }
   function renderTollNote() {
-    const p = params, c = Ramp.tollCapacity(p).cap;
+    const p = params, c = Ramp.tollCapacity(p).cap, vC = (p.ramp * p.cashPct) / 100, vE = p.ramp - vC;
+    const meterOn = p.meter !== 'none';
     el('tollNote').innerHTML = p.toll === 'none' ? 'No toll: cars drive straight up the ramp.'
+      : p.toll === 'booths'
+      ? `<b>Cash lane:</b> ${fmt(vC)} cars/h want it and it serves 350, ` +
+        (vC <= Ramp.CASH_CAP ? 'so it keeps up. Each car still stops about 10 s.' : 'so <b>a line builds</b>. Each car stops about 10 s to pay.') +
+        `<br><b>E-PASS lane:</b> ${fmt(vE)} cars/h want it and it serves 1,200, ` +
+        (vE > Ramp.EPASS_CAP ? 'so <b>a line builds here too</b>.' : meterOn ? 'so the toll never slows it. The ramp meter can still stop it.' : 'so cars roll straight through, past any cash line.')
       : `This plaza can serve <b>${fmt(c)} cars/h</b>, and ${fmt(p.ramp)} arrive in the busiest hour: ` +
         (p.ramp <= c ? 'it keeps up.' : '<b>it can\'t keep up, so a line builds at the plaza.</b>');
     const q = Ramp.mergeQuality(p, p.upstream, rampFlowNow(p));
@@ -162,7 +172,7 @@
       el('meterNote').innerHTML = `Every 20 s: r = ${fmt(p.margin, 1)}% × ${fmt(d.Q)} − q<sub>up</sub>, between ${fmt(lim.min)} and ${fmt(lim.max)} cars/h.`;
       return;
     }
-    const on = Math.min(p.rate, Ramp.tollCapacity(p).cap); // the plaza may be slower than the meter
+    const served = Ramp.tollServed(p, p.ramp), on = served < p.ramp ? Math.min(p.rate, served) : p.rate; // the plaza may be slower than the meter
     const total = p.upstream + on;
     const out = p.rate < lim.min || p.rate > lim.max ? ` <span class="warn-text">A ${p.rampLanes}-lane meter can only run ${fmt(lim.min)}–${fmt(lim.max)} cars/h.</span>` : '';
     el('meterNote').innerHTML = `In the busiest hour, ${fmt(p.upstream)} freeway cars + ${fmt(on)} let on = ${fmt(total)} cars/h, and the freeway fits ${fmt(d.Q)}` +
@@ -327,34 +337,39 @@
     el('mFD').innerHTML = `k<sub>c</sub> = ${fmt(d.Q)} / ${fmt(p.ffs)} = <b>${fmt(d.kc, 1)} veh/mi</b> · k<sub>j</sub> = ${fmt(p.mainLanes)} × ${fmt(p.jamDensity)} = <b>${fmt(d.kj)} veh/mi</b>` +
       `<br>w = ${fmt(d.Q)} / (${fmt(d.kj)} − ${fmt(d.kc, 1)}) = <b>${fmt(d.w, 2)} mph</b>`;
     el('mDrop').innerHTML = `Q<sub>drop</sub> = (1 − ${fmt(p.capDrop / 100, 2)}) × ${fmt(d.Q)} = <b>${fmt(d.Qdrop)} veh/h</b>`;
-    const toll = Ramp.tollCapacity(p), cash = p.cashPct / 100;
+    const toll = Ramp.tollCapacity(p), cash = p.cashPct / 100, served = Ramp.tollServed(p, p.ramp);
+    const vC = p.ramp * cash, vE = p.ramp - vC;
     el('mToll').innerHTML = p.toll === 'none' ? `No toll: the ramp itself can carry about 2,000 × ${fmt(p.rampLanes)} = <b>${fmt(toll.cap)} veh/h</b>`
       : p.toll === 'electronic' ? `c<sub>toll</sub> = 1800 × ${fmt(p.rampLanes)} = <b>${fmt(toll.cap)} veh/h</b>`
-      : `cash: ${cash > 0 ? `350 × ${fmt(p.booths)} / ${fmt(cash, 2)} = ${fmt(toll.cash)}` : 'nobody pays cash, no limit'} · E-PASS: 1200 × ${fmt(p.rampLanes)} / ${fmt(1 - cash, 2)} = ${fmt(toll.epass)}` +
-        `<br>c<sub>toll</sub> = the smaller = <b>${fmt(toll.cap)} veh/h</b>`;
+      : `cash: ${fmt(cash, 2)} × ${fmt(p.ramp)} = ${fmt(vC)} → min(${fmt(vC)}, 350) = <b>${fmt(Math.min(vC, toll.cash))}</b>` +
+        `<br>E-PASS: ${fmt(1 - cash, 2)} × ${fmt(p.ramp)} = ${fmt(vE)} → min(${fmt(vE)}, 1200) = <b>${fmt(Math.min(vE, toll.epass))}</b>` +
+        `<br>v<sub>toll</sub> = <b>${fmt(served)} veh/h</b> get through · each cash car stops 3600 / 350 = <b>10.3 s</b>`;
     const vR = rampFlowNow(p), mq = Ramp.mergeQuality(p, p.upstream, vR);
     el('mMerge').innerHTML = !mq ? 'The HCM formula covers 2 to 4 freeway lanes, so there is no result for 5.'
       : `P<sub>FM</sub> = ${fmt(mq.pfm, 4)} → v<sub>12</sub> = <b>${fmt(mq.v12)} veh/h</b>${Math.abs(mq.v12 - mq.pfm * p.upstream) > 0.5 ? ' (adjusted, because the outer lanes can\'t hold the rest)' : ''}` +
         `<br>D = 5.475 + 0.00734 × ${fmt(vR)} + 0.0078 × ${fmt(mq.v12)} − 0.00627 × ${fmt(p.accelFt)} = <b>${fmt(mq.density, 1)} veh/mi/lane</b> → grade <b>${mq.los}</b>` +
         (mq.over ? ` (${fmt(p.upstream)} + ${fmt(vR)} is over ${fmt(d.Q)})` : '');
-    const vOn = Math.min(p.ramp, toll.cap), total = p.upstream + vOn;
+    const vOn = served, total = p.upstream + vOn;
     el('mDemand').innerHTML = `${fmt(p.upstream)} + ${fmt(vOn)} = <b>${fmt(total)} veh/h</b> ${total > d.Q ? '&gt;' : '≤'} ${fmt(d.Q)}: ` +
       (total > d.Q ? '<b>yes, without a meter it breaks down</b> in the peak.' : 'no, it fits without a meter.');
     const dc = Ramp.demandCapacityRate(p);
     el('mRate').innerHTML = `r = ${fmt(d.Q)} − ${fmt(p.upstream)} = ${fmt(dc.raw)}` +
       (dc.raw !== dc.rate ? ` → limited to <b>${fmt(dc.rate)} veh/h</b> (${fmt(lim.min)}–${fmt(lim.max)})` : ` = <b>${fmt(dc.rate)} veh/h</b>`);
     const rMeter = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? Ramp.responsiveRate(d.Q, p.margin, p.upstream, lim) : dc.rate;
-    const r = Math.min(rMeter, toll.cap);
+    const r = served < p.ramp ? Math.min(rMeter, served) : rMeter;
     const rName = r < rMeter ? 'the toll plaza as the limit' : p.meter === 'fixed' ? 'your rate' : p.meter === 'responsive' ? 'the responsive rate at the peak' : 'the demand–capacity rate';
     el('mCycle').innerHTML = `With ${rName}, r = ${fmt(r)}: cycle = 3600 × ${fmt(p.rampLanes)} / ${fmt(r)} = <b>${fmt((3600 * p.rampLanes) / r, 1)} s</b> per car in each lane`;
     el('mStore').innerHTML = `N<sub>store</sub> = ${fmt(p.storageFt)} × ${fmt(p.rampLanes)} / 25 = <b>${fmt(store)} cars</b>`;
-    const q = Ramp.rampQueue(p.ramp, r, 1, store);
-    el('mQueue').innerHTML = q.excess <= 0
-      ? `excess = ${fmt(p.ramp)} − ${fmt(r)} = ${fmt(q.excess)} ≤ 0: no queue builds.`
-      : `excess = ${fmt(p.ramp)} − ${fmt(r)} = <b>${fmt(q.excess)} veh/h</b> → queue ≈ <b>${fmt(q.queue)} cars</b> after the peak hour` +
-        `<br>fills ${fmt(store)} in ${fmt(store)} / ${fmt(q.excess)} h = <b>${fmt(q.fillMin)} min</b>${q.fillMin < 60 ? ' (before the peak ends: spillback)' : ''}` +
-        `<br>wait ≈ ${fmt(q.queue)} / ${fmt(r)} h = <b>${fmt(q.waitMin, 1)} min</b>` +
-        `<br><span class="note">The simulation also counts the 15-minute rise and fall, so its queue is a little longer.</span>`;
+    // With a cash lane and no meter, the line to work out is the cash line.
+    const cashOnly = p.toll === 'booths' && p.meter === 'none';
+    const vLine = cashOnly ? vC : p.ramp, rLine = cashOnly ? toll.cash : r, room = cashOnly ? store / 2 : store;
+    const q = Ramp.rampQueue(vLine, rLine, 1, room);
+    el('mQueue').innerHTML = (cashOnly ? 'Cash lane (no meter): ' : '') + (q.excess <= 0
+      ? `excess = ${fmt(vLine)} − ${fmt(rLine)} = ${fmt(q.excess)} ≤ 0: no queue builds.`
+      : `excess = ${fmt(vLine)} − ${fmt(rLine)} = <b>${fmt(q.excess)} veh/h</b> → queue ≈ <b>${fmt(q.queue)} cars</b> after the peak hour` +
+        `<br>fills ${fmt(room)} in ${fmt(room)} / ${fmt(q.excess)} h = <b>${fmt(q.fillMin)} min</b>${q.fillMin < 60 ? ' (before the peak ends: spillback)' : ''}` +
+        `<br>wait ≈ ${fmt(q.queue)} / ${fmt(rLine)} h = <b>${fmt(q.waitMin, 1)} min</b>${p.toll === 'booths' && !cashOnly ? ' averaged over both lanes' : ''}` +
+        `<br><span class="note">The simulation also counts the 15-minute rise and fall, so its queue is a little longer.</span>`);
     const share = p.rampLanes / (p.mainLanes + p.rampLanes);
     el('mShare').innerHTML = `p = ${fmt(p.rampLanes)} / (${fmt(p.mainLanes)} + ${fmt(p.rampLanes)}) = <b>${fmt(share, 2)}</b>`;
     const b = Ramp.breakdown(p);
@@ -482,8 +497,8 @@
       boxedText(text, Math.max(8, Math.min(g.w - 2 * half - 8, at.x - half)), at.y, 'left', bold);
     };
     label('merge', 'Merge', true);
-    label('meter', `${lineName()}: ${fmt(row.queue)} of ${fmt(run.store)} cars`);
-    if (row.queue > run.store) label('street', `⚠ Queue on the street: ${fmt(row.queue - run.store)} cars`, true);
+    label('meter', lineText(run, row));
+    if (row.spill > 0) label('street', `⚠ Queue on the street: ${fmt(row.spill)} cars`, true);
     banner(row, g.h - 30);
   }
 
@@ -500,7 +515,9 @@
     ctx.fillStyle = '#fff'; ctx.fillText(text, geo.w - tw, y + 15);
   }
 
-  const lineName = () => (params.toll === 'none' ? 'Ramp line' : 'Line at the toll plaza');
+  const lineText = (run, row) => (params.toll === 'booths'
+    ? `Waiting: ${fmt(row.epass)} E-PASS · ${fmt(row.cash)} cash`
+    : `${params.toll === 'none' ? 'Ramp line' : 'Line at the toll plaza'}: ${fmt(row.queue)} of ${fmt(run.store)} cars`);
   const cycleOf = (row) => (3600 * params.rampLanes) / Math.max(1, row.rate); // seconds per green in each lane
 
   function drawFlat(run, row) {
@@ -522,40 +539,41 @@
     // Ramp road
     ctx.save(); ctx.translate(rx0, ry0); ctx.rotate(ang);
     ctx.fillStyle = '#40525e'; ctx.fillRect(0, -rampW / 2, rampPx, rampW);
-    // The toll plaza: the road widens on the right for the cash booths
+    // The toll plaza: the road widens on the right to fit the cash booth
     const meterAt = p.toll === 'none' ? rampPx - 14 : rampPx * 0.68;
-    const extraW = p.toll === 'booths' ? p.booths * g.laneW : 0;
+    const extraW = p.toll === 'booths' ? g.laneW * 0.6 : 0;
     if (extraW) {
       ctx.beginPath(); ctx.moveTo(meterAt - 46, rampW / 2); ctx.lineTo(meterAt - 20, rampW / 2 + extraW);
       ctx.lineTo(meterAt + 12, rampW / 2 + extraW); ctx.lineTo(meterAt + 42, rampW / 2); ctx.closePath(); ctx.fill();
     }
     // Queue: fill from the meter (near the top) back toward the street
-    const frac = Math.min(1, row.queue / run.store);
-    if (row.queue > 0.5) {
+    const lines = p.toll === 'booths'
+      ? [{ cars: row.epass, top: -rampW / 2, lanes: 1 }, { cars: row.cash, top: 0, lanes: 1 }]   // E-PASS on the left, cash on the right
+      : [{ cars: row.queue, top: -rampW / 2, lanes: p.rampLanes }];
+    for (const line of lines) {
+      if (line.cars <= 0.5) continue;
+      const frac = Math.min(1, line.cars / run.laneStore), perLane = run.laneStore / line.lanes, step = meterAt / perLane;
       ctx.fillStyle = '#cfeaff';
-      ctx.fillRect(meterAt - frac * meterAt, -rampW / 2 + 1, frac * meterAt, rampW - 2);
+      ctx.fillRect(meterAt - frac * meterAt, line.top + 1, frac * meterAt, g.laneW * line.lanes - 2);
       // dashes for individual cars where they fit
       ctx.fillStyle = 'rgba(7,14,21,0.6)';
-      const perLane = row.queue / p.rampLanes, step = meterAt / (run.store / p.rampLanes);
-      for (let lane = 0; lane < p.rampLanes; lane++) {
-        for (let j = 0; j < Math.min(perLane, run.store / p.rampLanes) && step >= 3; j++) {
-          ctx.fillRect(meterAt - (j + 1) * step + 0.5, -rampW / 2 + lane * g.laneW + 2, Math.max(1, step - 1.5), g.laneW - 4);
+      for (let lane = 0; lane < line.lanes; lane++) {
+        for (let j = 0; j < Math.min(line.cars / line.lanes, perLane) && step >= 3; j++) {
+          ctx.fillRect(meterAt - (j + 1) * step + 0.5, line.top + lane * g.laneW + 2, Math.max(1, step - 1.5), g.laneW - 4);
         }
       }
     }
     if (p.toll !== 'none') {                                  // the roof (or gantry) across the lanes, and the booths
-      for (let b = 0; b < (p.toll === 'booths' ? p.booths : 0); b++) {
-        ctx.fillStyle = '#facc15'; ctx.fillRect(meterAt - 9, rampW / 2 + b * g.laneW - 1.5, 10, 3);
-      }
+      if (extraW) { ctx.fillStyle = '#facc15'; ctx.fillRect(meterAt - 12, 0, 13, 4); } // the booth, between the lanes
       ctx.fillStyle = '#4fdfee'; ctx.fillRect(meterAt + 2, -rampW / 2 - 3, 3, rampW + extraW + 6);
     }
     ctx.restore();
     // Spillback onto the street
-    if (row.queue > run.store) {
-      const extra = Math.min(g.w * 0.4, ((row.queue - run.store) / run.store) * rampLen);
+    if (row.spill > 0) {
+      const extra = Math.min(g.w * 0.4, (row.spill / run.laneStore) * rampLen);
       ctx.fillStyle = '#dc3c3d';
       ctx.fillRect(rx0 - extra, streetY - 4, extra, 10);
-      boxedText(`⚠ Queue on the street: ${fmt(row.queue - run.store)} cars`, Math.max(6, rx0 - extra), streetY - 12, 'left', true);
+      boxedText(`⚠ Queue on the street: ${fmt(row.spill)} cars`, Math.max(6, rx0 - extra), streetY - 12, 'left', true);
     }
     // Meter signal head
     const mx = rx0 + Math.cos(ang) * meterAt, my = ry0 + Math.sin(ang) * meterAt;
@@ -609,7 +627,7 @@
     ctx.beginPath(); ctx.moveTo(g.mergeX, g.roadTop - 4); ctx.lineTo(g.mergeX, g.roadBottom + 4); ctx.stroke(); ctx.setLineDash([]);
     banner(row, 6);
     ctx.fillStyle = '#e9f4f8'; ctx.font = '11px system-ui, sans-serif';
-    boxedText(`${lineName()}: ${fmt(row.queue)} of ${fmt(run.store)} cars`, Math.min(g.w - 8, mx + 110), my + 34 + extraW, 'right'); // below the plaza
+    boxedText(lineText(run, row), Math.min(g.w - 8, mx + 110), my + 34 + extraW, 'right'); // below the plaza
 
   }
 
@@ -618,9 +636,9 @@
     const p = params;
     const rateText = view.scenario === 'mine' && p.meter !== 'none'
       ? `meter lets on ${fmt(row.rate)} cars/h (one car per lane every ${fmt(cycleOf(row), 1)} s)${row.override ? ', override on' : ''}`
-      : params.toll === 'none' ? 'no meter' : `no meter, the toll plaza can serve ${fmt(row.rate)} cars/h`;
+      : params.toll === 'none' ? 'no meter' : params.toll === 'booths' ? 'no meter' : `no meter, the toll plaza can serve ${fmt(row.rate)} cars/h`;
     const mergeSpeed = row.speed[run.merge];
-    el('liveText').textContent = `Minute ${fmt(view.min)}: merge speed ${fmt(mergeSpeed)} mph, ${fmt(row.queue)} cars on the ramp, ${rateText}.` +
+    el('liveText').textContent = `Minute ${fmt(view.min)}: merge speed ${fmt(mergeSpeed)} mph, ${params.toll === 'booths' ? `${fmt(row.cash)} cars waiting for the cash lane and ${fmt(row.epass)} for E-PASS` : `${fmt(row.queue)} cars waiting on the ramp`}, ${rateText}.` +
       (row.origin > 1 ? ` The freeway queue runs past the left edge (${fmt(row.origin)} more cars).` : '') +
       ` Each ${in3d ? 'car shown' : 'dot'} stands for about ${CARS_PER_DOT} cars.`;
   }
