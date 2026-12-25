@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Toll Ramp and Ramp Meter · Traffic Signal Timing Simulator</title>
   <meta name="description" content="An Orlando-style toll ramp joining a freeway: toll plaza capacity, long merge lane, ramp meter, merge capacity, capacity drop, ramp queue spillback and the cell transmission model.">
+  <!-- The card LinkedIn and others show when someone shares this link -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://jaydenjimenez1.github.io/traffic-signal-simulator/ramp.html">
+  <meta property="og:title" content="Toll Ramp and Ramp Meter">
+  <meta property="og:description" content="Watch a cash toll line back up while E-PASS cars roll past, then see how a ramp meter keeps the freeway moving.">
+  <meta property="og:image" content="https://jaydenjimenez1.github.io/traffic-signal-simulator/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="3D view of a four-way intersection with cars waiting at the lights">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#070e15">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='1' width='16' height='30' rx='8' fill='%2315201b'/%3E%3Ccircle cx='16' cy='8' r='4' fill='%23ef4444'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23facc15'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%2322c55e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
@@ -39,6 +49,20 @@
       </ol>
       <p class="tip">Why it works: when too many cars squeeze in at once, the merge jams and the freeway carries <i>fewer</i> cars.
         Holding ramp cars back for a minute or two keeps it flowing for everyone. That's the meter's job, and a slow toll plaza can do it by accident.</p>
+    </section>
+
+    <!-- ===== One-click demos (try-this.js) ===== -->
+    <section class="card full try-card" id="tryThis">
+      <h2>Try this</h2>
+      <div class="try-row">
+        <button class="btn" type="button" data-try="cash" aria-pressed="false">Cash line backs up</button>
+        <button class="btn" type="button" data-try="jam" aria-pressed="false">Freeway jams at the merge</button>
+        <button class="btn" type="button" data-try="normal" aria-pressed="false">Back to normal</button>
+      </div>
+      <div class="try-note" id="tryNote" aria-live="polite" hidden>
+        <p id="tryText"></p>
+        <button id="tryNext" class="btn primary" type="button" hidden></button>
+      </div>
     </section>
 
     <!-- ===== Animation ===== -->
@@ -324,6 +348,7 @@
   <script src="js/ramp.js"></script>
   <script src="js/scene3d.js"></script>
   <script src="js/ramp3d.js"></script>
+  <script src="js/try-this.js"></script>
   <script src="js/ramp-app.js"></script>
 </body>
 </html>

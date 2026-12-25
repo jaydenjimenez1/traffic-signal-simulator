@@ -10,8 +10,13 @@ with your timing on identical random traffic.
 
 Built by Jayden Jimenez, civil engineering student (transportation).
 
+![Preview: a four-way intersection in 3D, with cars waiting at the lights](preview.png)
+
 ## Features
 
+- One-click **Try this** demos on the simulator and ramp pages: a badly timed rush hour and its fix, a red light at 3 AM with and
+  without sensors, and a cash toll line backing up. A link can open one: `index.html?try=rush`, `index.html?try=night`,
+  `ramp.html?try=cash`, `ramp.html?try=jam`
 - Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
   formula, symbol and HCM number; the page remembers your choice. With the math off, movements and lanes have plain
   names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
@@ -84,6 +89,8 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
 | `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
 | `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |
+| `js/try-this.js` | The “Try this” demo buttons shared by the simulator and ramp pages |
+| `preview.png` | The picture LinkedIn and others show when someone shares a link to the site |
 | `js/corridor-app.js` | The corridor page: street view, time-space diagram, inputs and formulas |
 | `js/draw.js` | Flat (top-down) drawing and car animation |
 | `js/scene3d.js` | The shared 3D tools in plain WebGL: shapes, light and shadows, camera, dragging and zooming |
