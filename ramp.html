@@ -34,7 +34,7 @@
       <h2>How to use this page</h2>
       <ol class="intro-steps">
         <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway glows light blue where cars slow down. Ramp cars pass the toll plaza, speed up in the merge lane, then slip in.</li>
-        <li><b>Change the ramp.</b> Try cash booths or all-electronic tolls. Then pick no meter, a fixed rate, or one that adjusts itself, and try different amounts of traffic.</li>
+        <li><b>Change the ramp.</b> Change how many drivers pay cash, or make the toll all-electronic. Then try the ramp meter: no meter, a fixed rate, or one that adjusts itself, and try different amounts of traffic.</li>
         <li><b>Compare.</b> The table shows how much time everyone lost, with your meter and with no meter at all.</li>
       </ol>
       <p class="tip">Why it works: when too many cars squeeze in at once, the merge jams and the freeway carries <i>fewer</i> cars.
@@ -55,7 +55,7 @@
         <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
       </div>
       </div>
-      <p class="hint view-hint only-3d" hidden>Yellow cars come from the ramp. The freeway glows <b>light blue</b> where cars slow down.
+      <p class="hint view-hint only-3d" hidden>Ramp cars: <b>purple</b> pays with E-PASS, <b>yellow</b> pays cash. The freeway glows <b>light blue</b> where cars slow down.
         Drag to look around. The road is drawn shorter than it really is so you can see the cars.</p>
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
@@ -111,7 +111,7 @@
           <input type="number" data-p="ramp" value="800" min="0" max="3000" step="50"></label>
         <label>Traffic before and after<span class="unit">% of the busiest hour</span>
           <input type="number" data-p="shoulder" value="70" min="20" max="100" step="5"></label>
-        <label>Ramp lanes <span class="sym">n<sub>r</sub></span><span class="unit">lanes</span>
+        <label class="toll-other">Ramp lanes <span class="sym">n<sub>r</sub></span><span class="unit">lanes</span>
           <input type="number" data-p="rampLanes" value="2" min="1" max="2" step="1"></label>
         <label>Ramp length for waiting cars <span class="sym">L<sub>r</sub></span><span class="unit">ft</span>
           <input type="number" data-p="storageFt" value="2000" min="600" max="5000" step="100"></label>
@@ -134,22 +134,20 @@
 
     <section class="card controls-card">
       <h2>Toll plaza</h2>
-      <p class="hint">Cash drivers stop at a booth on the right. E-PASS drivers roll through on the left, unless a meter light is red.
+      <p class="hint">Cash drivers stop at the booth in the right lane. E-PASS drivers have the left lane to themselves and roll straight through.
         Orlando's expressways stopped taking cash in 2025, so <b>All-electronic</b> is what you'd drive through there today.</p>
       <div class="control-row">
         <label>Toll
           <select id="toll">
-            <option value="booths" selected>Cash booths + E-PASS lanes</option>
+            <option value="booths" selected>Cash lane + E-PASS lane</option>
             <option value="electronic">All-electronic (Orlando today)</option>
             <option value="none">No toll</option>
           </select>
         </label>
       </div>
       <div class="settings-grid">
-        <label class="toll-booths">Cash booths <span class="sym">n<sub>b</sub></span><span class="unit">booths</span>
-          <input type="number" data-p="booths" value="2" min="1" max="3" step="1"></label>
         <label class="toll-booths">Drivers paying cash <span class="sym">P<sub>cash</sub></span><span class="unit">%</span>
-          <input type="number" data-p="cashPct" value="20" min="0" max="50" step="5"></label>
+          <input type="number" data-p="cashPct" value="45" min="0" max="100" step="5"></label>
       </div>
       <p class="hint" id="tollNote"></p>
       <p class="hint" id="mergeNote"></p>
@@ -157,14 +155,14 @@
 
     <section class="card controls-card">
       <h2>Ramp meter</h2>
-      <p class="hint">Red–green lights at the toll plaza that let cars go one at a time.
+      <p class="hint">Red–green lights at the toll plaza that let cars go one at a time. They stop E-PASS cars too, so the page starts with no meter.
         <b>Fixed rate</b> lets on the same number of cars all the time. <b>Responsive</b> watches the freeway and lets on
         just enough to fill the room that's left.</p>
       <div class="control-row">
         <label>Meter
           <select id="meter">
-            <option value="none">No meter</option>
-            <option value="fixed" selected>Fixed rate</option>
+            <option value="none" selected>No meter</option>
+            <option value="fixed">Fixed rate</option>
             <option value="responsive">Responsive</option>
           </select>
         </label>
@@ -238,11 +236,11 @@
       </div>
 
       <div class="formula-block">
-        <h3>Toll plaza capacity</h3>
-        <p class="formula">c<sub>toll</sub> = min( 350 n<sub>b</sub> / P<sub>cash</sub> , 1200 n<sub>r</sub> / (1 − P<sub>cash</sub>) ) &nbsp;·&nbsp; all-electronic: 1800 n<sub>r</sub></p>
+        <h3>Cars through the toll plaza</h3>
+        <p class="formula">v<sub>toll</sub> = min(P<sub>cash</sub> v<sub>ramp</sub> , 350) + min((1 − P<sub>cash</sub>) v<sub>ramp</sub> , 1200) &nbsp;·&nbsp; all-electronic: c<sub>toll</sub> = 1800 n<sub>r</sub></p>
         <p class="plugged" id="mToll"></p>
-        <p class="note">A cash booth serves about 350 cars/h, an E-PASS lane beside booths about 1,200, and a lane under a gantry about 1,800.
-          Everyone shares one line on the ramp, so whichever side fills first holds up the rest.</p>
+        <p class="note">A cash lane serves about 350 cars/h, an E-PASS lane beside a booth about 1,200, and a lane under a gantry about 1,800.
+          Each lane has its own line, so a long cash line doesn't hold up E-PASS.</p>
       </div>
 
       <div class="formula-block">
@@ -256,7 +254,7 @@
 
       <div class="formula-block">
         <h3>Will it break down?</h3>
-        <p class="formula">v<sub>up</sub> + min(v<sub>ramp</sub>, c<sub>toll</sub>) &gt; Q ?</p>
+        <p class="formula">v<sub>up</sub> + v<sub>toll</sub> &gt; Q ?</p>
         <p class="plugged" id="mDemand"></p>
       </div>
 
@@ -308,7 +306,7 @@
           <tr><th>δ</th><td>Capacity drop after breakdown</td><td>%</td></tr>
           <tr><th>v<sub>up</sub>, v<sub>ramp</sub></th><td>Peak-hour demand on the freeway before the merge, and on the ramp</td><td>veh/h</td></tr>
           <tr><th>r</th><td>Meter rate, all ramp lanes together</td><td>veh/h</td></tr>
-          <tr><th>c<sub>toll</sub>, n<sub>b</sub>, P<sub>cash</sub></th><td>Cars the toll plaza can serve; cash booths; share of drivers paying cash</td><td>veh/h, —, —</td></tr>
+          <tr><th>v<sub>toll</sub>, c<sub>toll</sub>, P<sub>cash</sub></th><td>Ramp cars that get through the plaza; the most an all-electronic plaza can serve; share of drivers paying cash</td><td>veh/h, veh/h, —</td></tr>
           <tr><th>L<sub>A</sub></th><td>Length of the merge (acceleration) lane</td><td>ft</td></tr>
           <tr><th>v<sub>12</sub>, v<sub>R</sub>, D</th><td>Freeway flow in the two right lanes; ramp flow let on; density where the ramp joins</td><td>veh/h, veh/h, veh/mi/lane</td></tr>
           <tr><th>n<sub>r</sub>, L<sub>r</sub></th><td>Ramp lanes; ramp length for the queue</td><td>—, ft</td></tr>

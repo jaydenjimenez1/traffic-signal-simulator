@@ -164,9 +164,9 @@
         <li><b>Demand:</b> mainline and ramp demand at a shoulder level (70%) for 30 minutes, rising over 15 minutes to the peak hour,
           then falling over 15 minutes and staying at the shoulder level until 2.5 h. Cars that can’t enter the 2-mile map wait in a
           queue past its edge, and their delay is counted.</li>
-        <li><b>Toll plaza:</b> cash booths beside one E-PASS lane per ramp lane, an all-electronic gantry, or no toll. A cash booth
-          serves 350 cars/h, an E-PASS lane between booths 1,200, and a lane under a gantry 1,800 (approximate values from the Texas A&amp;M
-          Transportation Institute). The ramp can never send more than the plaza serves, so a slow plaza meters the ramp by accident.</li>
+        <li><b>Toll plaza:</b> one cash lane beside one E-PASS lane, an all-electronic gantry, or no toll. A cash lane
+          serves 350 cars/h (each car stops about 10 s), an E-PASS lane beside a booth 1,200, and a lane under a gantry 1,800 (approximate values from the Texas A&amp;M
+          Transportation Institute). Cash and E-PASS each have their own line, with half the ramp's room. The ramp can never send more than the plaza serves, so a slow plaza meters the ramp by accident.</li>
         <li><b>Merge lane:</b> ramp cars drive beside the freeway for L<sub>A</sub> feet (1,200 by default), then a 300 ft taper. Its length
           sets the HCM merge density and its grade. It doesn't change the capacity, which depends on the freeway lanes past the merge.</li>
         <li><b>Ramp:</b> a queue in front of the toll plaza, where the meter lights also are, with room for L<sub>r</sub>·n<sub>r</sub> / 25 ft cars. Beyond that, the queue
@@ -183,12 +183,13 @@
         <li><b>Traffic is a fluid, not individual cars.</b> The freeway and the ramp move fractions of cars, and the meter lets cars
           through at a steady rate instead of one per green. The cars in the animation are drawn from the densities, one for about every 4 cars.</li>
         <li><b>How the 3D view places its cars.</b> It counts: car number n is drawn where exactly n cars have passed, N(x, t) = n (a
-          cumulative count, or Moskowitz function). The road is squeezed, and the meter's light turns green once per car drawn, so it
-          blinks about 4 times slower than the real one would. With extreme ramp traffic, cars can briefly overlap right at the merge.</li>
+          cumulative count, or Moskowitz function). The road is squeezed, and the lights turn green once per car drawn, so they
+          blink about 4 times slower than real ones would, and a cash car stops about 41 s instead of 10. With extreme ramp traffic, cars can briefly overlap right at the merge.</li>
         <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. In the flow model the ramp joins in one cell;
           the picture spreads the cars' lane changes along the merge lane, but that doesn't change the numbers.</li>
-        <li><b>One line for the toll plaza.</b> Cash and E-PASS drivers wait together, so a full cash side holds everyone up. The time spent
-          slowing down and paying isn't counted, only the time in line. On a real ramp, a meter usually stands past the plaza, not in it.</li>
+        <li><b>The two toll lines never get in each other's way.</b> When the cash line backs up onto the street, a real one could block E-PASS
+          drivers from reaching the ramp; here it doesn't. The 10 s stop to pay isn't added to the time lost, only the time in line.
+          If the meter is on, it stops both lanes, and each lane gets up to half of its rate. On a real ramp, a meter usually stands past the plaza, not in it.</li>
         <li><b>“Orlando-style” means the look and layout,</b> not one real ramp: a toll plaza on the ramp, E-PASS, and a long merge lane. The
           Central Florida Expressway Authority stopped taking cash in 2025. Lanes that continue to the next exit, common there, aren't modeled.</li>
         <li><b>The merge density uses hourly flows of cars only,</b> with no peak-hour or truck adjustment, and covers 2 to 4 freeway lanes.</li>
@@ -480,7 +481,7 @@
           <tr><th>S = min(v<sub>f</sub> k, Q); R = min(Q, w (k<sub>j</sub> − k)); y = min(S<sub>up</sub>, R<sub>down</sub>)</th><td>Cell Transmission Model: send, receive, flow between cells</td></tr>
           <tr><th>Q<sub>drop</sub> = (1 − δ) Q</th><td>Merge discharge after breakdown</td></tr>
           <tr><th>r = Q − v<sub>up</sub>; r = margin·Q − q<sub>up</sub></th><td>Demand–capacity meter rate (fixed, and responsive every 20 s), 240–900 veh/h per lane</td></tr>
-          <tr><th>c<sub>toll</sub> = min(350 n<sub>b</sub> / P<sub>cash</sub>, 1200 n<sub>r</sub> / (1 − P<sub>cash</sub>)); 1800 n<sub>r</sub> all-electronic</th><td>Cars per hour the toll plaza can serve</td></tr>
+          <tr><th>v<sub>toll</sub> = min(P<sub>cash</sub> v<sub>ramp</sub>, 350) + min((1 − P<sub>cash</sub>) v<sub>ramp</sub>, 1200); at most 1800 n<sub>r</sub> all-electronic</th><td>Cars per hour that get through the toll plaza</td></tr>
           <tr><th>D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub>; v<sub>12</sub> = P<sub>FM</sub> v<sub>up</sub></th><td>HCM merge density, graded A–F</td></tr>
           <tr><th>N<sub>store</sub> = L<sub>r</sub> n<sub>r</sub> / 25</th><td>Cars the ramp holds</td></tr>
           <tr><th>queue = (v<sub>ramp</sub> − r) T; wait ≈ queue / r</th><td>Input–output ramp queue and wait</td></tr>
@@ -541,7 +542,7 @@
           chosen cycle, and the cycle with the most cars per hour;
           and Stage 11: freeway capacity, the flow–density diagram, ramp storage, the meter rate, the input–output queue,
           the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override;
-          and Stage 21: toll plaza capacity, a slow plaza that keeps the merge from breaking down, and the HCM merge density;
+          and Stages 21 and 22: cars through each toll lane, a cash line that never holds up E-PASS, a slow plaza that keeps the merge from breaking down, and the HCM merge density;
           and Stage 12: travel times, green-wave offsets, the spacing for alternate timing, bandwidth on hand-worked
           two-signal cases, the offset search, and a simulated green wave.</li>
         <li>Stage 12 check: on two signals with a green wave (C = 90 s, g = 45 s, 300 veh/h), every car reached signal 2 on green, the
@@ -549,9 +550,10 @@
           (red + queue clearance) / C = (45 + 9) / 90. On the default corridor, total delay was 17.9 vehicle-hours per hour with no
           coordination, 12.7 with the eastbound wave, 19.9 with the westbound wave (worse than none, because eastbound has more cars), and
           9.6 with the best offsets for both ways (bandwidths 20.9 s eastbound and 24.9 s westbound).</li>
-        <li>Stage 21 check: with one cash booth, half the drivers paying cash and no meter, the plaza serves 700 cars/h. Then
-          6,300 + 700 = 7,000 stays under 7,050, the merge never breaks down, and the longest toll line is 110.4 cars (110.42 by hand).</li>
-        <li>Stage 11 check, ramp page defaults (3 lanes at 65 mph, 6,300 + 800 veh/h in the peak). No meter: the merge breaks down at
+        <li>Stage 22 check: with 60% of drivers paying cash and no meter, 350 + 320 = 670 cars/h get through the plaza. Then
+          6,300 + 670 = 6,970 stays under 7,050 and the merge never breaks down. The cash line reaches 159 cars (159.3 by hand) and a
+          27.3-minute wait (27.3 by hand), while E-PASS drivers wait 0 minutes.</li>
+        <li>Stage 11 check, all-electronic toll so everyone shares one line (3 lanes at 65 mph, 6,300 + 800 veh/h in the peak). No meter: the merge breaks down at
           minute 46 (hand calculation: 44.6 min, when demand passes 7,050 veh/h) and then discharges 6,362 veh/h in the peak hour
           against 6,345 from (1 − δ)Q; the back of the freeway queue moved 6.9 mph upstream against 6.86 mph from the shockwave formula.
           Fixed meter at 750 veh/h: no breakdown, 7,046 veh/h, a longest ramp queue of 52.6 cars (52.60 by hand) and a longest wait of

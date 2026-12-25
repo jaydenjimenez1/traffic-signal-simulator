@@ -39,7 +39,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - A traffic level slider (25–250%) that scales every volume at once, and shows how far your timing can go
 - "Most cars per hour": tries every cycle length, charts cars per hour against delay, marks the least-delay
   and most-cars cycles, applies one with a click, and checks them in the simulation
-- A [toll ramp and ramp meter page](ramp.html): an Orlando-style on-ramp with a toll plaza (cash booths and E-PASS lanes, or
+- A [toll ramp and ramp meter page](ramp.html): an Orlando-style on-ramp with a toll plaza (a cash lane where cars stop and an E-PASS lane where they don't, or
   all-electronic) and a long merge lane graded with the HCM merge density, in the Cell Transmission Model with merge capacity,
   capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
   a 3D view of the merge, the toll plaza or the whole freeway (or a flat view), charts over time, speed heatmaps, and your meter compared with no meter
