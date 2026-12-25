@@ -164,10 +164,14 @@
       <h2>The toll ramp and ramp meter page</h2>
       <p>A <a href="ramp.html">separate page</a> models an Orlando-style toll ramp joining a freeway, with an optional ramp meter, over a 2.5-hour peak period.</p>
       <ul>
-        <li><b>Freeway:</b> 2 miles before the merge and 0.5 mile after it, cut into cells as long as a car travels at free-flow
+        <li><b>Freeway:</b> 2 miles before the merge (more if the exit is farther back) and 0.5 mile after it, cut into cells as long as a car travels at free-flow
           speed in 4 s (0.072 mi at 65 mph). Every 4 s each cell passes on what it can send (its cars, up to capacity) but no more
           than the next cell can receive (its free room). This is Daganzo’s Cell Transmission Model with a triangular
           flow–density diagram: capacity from the HCM, a jam density, and a backward wave speed that follows from them.</li>
+        <li><b>Exit:</b> P<sub>exit</sub> of the freeway cars (10% to start) get off before the on-ramp, the usual order at an interchange. That leaves
+          v<sub>thru</sub> = (1 − P<sub>exit</sub>)·v<sub>up</sub> at the merge. It uses Daganzo's diverge rule: cars leave in the order they came, so
+          y = min(S, R / (1 − P<sub>exit</sub>), 2000 / P<sub>exit</sub>), and a jam that reaches the exit also traps the drivers who want to get off. The exit
+          is 0.8 mi + 1.4·L<sub>r</sub> before the merge, which leaves room for the on-ramp's line.</li>
         <li><b>Merge and capacity drop:</b> the ramp joins at the merge cell. If the cars arriving there are more than its capacity,
           the merge breaks down and then discharges (1 − δ)·Q, with δ = 10% by default, until the queue at and just before it has
           cleared. When both sides want more than fits, the ramp gets the share p = n<sub>r</sub> / (N + n<sub>r</sub>) of the room.</li>
@@ -195,8 +199,11 @@
         <li><b>How the 3D view places its cars.</b> It counts: car number n is drawn where exactly n cars have passed, N(x, t) = n (a
           cumulative count, or Moskowitz function). The road is squeezed, and the lights turn green once per car drawn, so they
           blink about 4 times slower than real ones would, and a cash car stops about 41 s instead of 10. With extreme ramp traffic, cars can briefly overlap right at the merge.</li>
-        <li><b>All lanes are one stream.</b> No lane changes, no trucks, no weaving, and no off-ramps. In the flow model the ramp joins in one cell;
+        <li><b>All lanes are one stream.</b> No trucks and no weaving, and lane changes aren't modeled. In the flow model the ramp joins in one cell;
           the picture spreads the cars' lane changes along the merge lane, but that doesn't change the numbers.</li>
+        <li><b>The exit ramp never backs up from the street.</b> It carries up to 2,000 cars/h and its drivers turn right without stopping. A real exit
+          often ends at a traffic light, and a long red there can send a line back onto the freeway. The same share of cars exits all day, and
+          real exiting drivers near the exit might pass a jam on the shoulder or in the exit lane; here they wait in it. Time on the exit ramp isn't counted.</li>
         <li><b>The two toll lines never get in each other's way.</b> When the cash line backs up onto the street, a real one could block E-PASS
           drivers from reaching the ramp; here it doesn't. The 10 s stop to pay isn't added to the time lost, only the time in line.
           If the meter is on, it stops both lanes, and each lane gets up to half of its rate. On a real ramp, a meter usually stands past the plaza, not in it.</li>
@@ -490,9 +497,10 @@
           <tr><th>k<sub>c</sub> = Q / v<sub>f</sub>; k<sub>j</sub> = N k<sub>jam</sub>; w = Q / (k<sub>j</sub> − k<sub>c</sub>)</th><td>Critical density, jam density, backward wave speed</td></tr>
           <tr><th>S = min(v<sub>f</sub> k, Q); R = min(Q, w (k<sub>j</sub> − k)); y = min(S<sub>up</sub>, R<sub>down</sub>)</th><td>Cell Transmission Model: send, receive, flow between cells</td></tr>
           <tr><th>Q<sub>drop</sub> = (1 − δ) Q</th><td>Merge discharge after breakdown</td></tr>
-          <tr><th>r = Q − v<sub>up</sub>; r = margin·Q − q<sub>up</sub></th><td>Demand–capacity meter rate (fixed, and responsive every 20 s), 240–900 veh/h per lane</td></tr>
+          <tr><th>v<sub>thru</sub> = (1 − P<sub>exit</sub>) v<sub>up</sub>; exit at most 2000</th><td>Freeway cars left after the exit</td></tr>
+          <tr><th>r = Q − v<sub>thru</sub>; r = margin·Q − q<sub>up</sub></th><td>Demand–capacity meter rate (fixed, and responsive every 20 s), 240–900 veh/h per lane</td></tr>
           <tr><th>v<sub>toll</sub> = min(P<sub>cash</sub> v<sub>ramp</sub>, 350) + min((1 − P<sub>cash</sub>) v<sub>ramp</sub>, 1200); at most 1800 n<sub>r</sub> all-electronic</th><td>Cars per hour that get through the toll plaza</td></tr>
-          <tr><th>D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub>; v<sub>12</sub> = P<sub>FM</sub> v<sub>up</sub></th><td>HCM merge density, graded A–F</td></tr>
+          <tr><th>D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub>; v<sub>12</sub> = P<sub>FM</sub> v<sub>thru</sub></th><td>HCM merge density, graded A–F</td></tr>
           <tr><th>N<sub>store</sub> = L<sub>r</sub> n<sub>r</sub> / 25</th><td>Cars the ramp holds</td></tr>
           <tr><th>queue = (v<sub>ramp</sub> − r) T; wait ≈ queue / r</th><td>Input–output ramp queue and wait</td></tr>
           <tr><th>p = n<sub>r</sub> / (N + n<sub>r</sub>)</th><td>Ramp share of the merge when both sides are full</td></tr>
@@ -553,6 +561,7 @@
           and Stage 11: freeway capacity, the flow–density diagram, ramp storage, the meter rate, the input–output queue,
           the merge rule, the shockwave speed, and simulated ramps that break down, keep flowing, spill back and override;
           and Stages 21 and 22: cars through each toll lane, a cash line that never holds up E-PASS, a slow plaza that keeps the merge from breaking down, and the HCM merge density;
+          and Stage 24: the cars left after the exit, the diverge rule, and an exit that prevents a jam;
           and Stage 12: travel times, green-wave offsets, the spacing for alternate timing, bandwidth on hand-worked
           two-signal cases, the offset search, and a simulated green wave.</li>
         <li>Stage 12 check: on two signals with a green wave (C = 90 s, g = 45 s, 300 veh/h), every car reached signal 2 on green, the
@@ -560,6 +569,9 @@
           (red + queue clearance) / C = (45 + 9) / 90. On the default corridor, total delay was 17.9 vehicle-hours per hour with no
           coordination, 12.7 with the eastbound wave, 19.9 with the westbound wave (worse than none, because eastbound has more cars), and
           9.6 with the best offsets for both ways (bandwidths 20.9 s eastbound and 24.9 s westbound).</li>
+        <li>Stage 24 check, all-electronic toll, no meter, 7,000 freeway cars/h: with 10% exiting, 6,300 + 800 = 7,100 is over 7,050 and the merge
+          jams. With 15%, 5,950 + 800 = 6,750 fits: it never jams, 1,050 cars get off in the peak hour (0.15 × 7,000) and 6,750 pass the merge. With no
+          exit, every result is the same as before the exit was added.</li>
         <li>Stage 22 check: with 60% of drivers paying cash and no meter, 350 + 320 = 670 cars/h get through the plaza. Then
           6,300 + 670 = 6,970 stays under 7,050 and the merge never breaks down. The cash line reaches 159 cars (159.3 by hand) and a
           27.3-minute wait (27.3 by hand), while E-PASS drivers wait 0 minutes.</li>
@@ -605,7 +617,7 @@
           networks.” <i>Transportation Research Record</i> 795, 1981. (Maximizing two-way bandwidth.)</li>
         <li>Daganzo, C. F. “The cell transmission model: A dynamic representation of highway traffic consistent with the
           hydrodynamic theory.” <i>Transportation Research Part B</i> 28(4), 1994. And “The cell transmission model, part II:
-          Network traffic,” <i>Transportation Research Part B</i> 29(2), 1995. (Cells, sending and receiving, the merge rule.)</li>
+          Network traffic,” <i>Transportation Research Part B</i> 29(2), 1995. (Cells, sending and receiving, the merge and diverge rules.)</li>
         <li>Federal Highway Administration. <i>Ramp Management and Control Handbook</i>, FHWA-HOP-06-001, 2006.
           (Meter rates, demand–capacity metering, ramp storage and queue override.)</li>
         <li>Chung, K., J. Rudjanakanoknad and M. J. Cassidy. “Relation between traffic density and capacity drop at three freeway

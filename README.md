@@ -16,7 +16,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 
 - One-click **Try this** demos on the simulator and ramp pages: a badly timed rush hour and its fix, a red light at 3 AM with and
   without sensors, and a cash toll line backing up. A link can open one: `index.html?try=rush`, `index.html?try=night`,
-  `ramp.html?try=cash`, `ramp.html?try=jam`
+  `ramp.html?try=cash`, `ramp.html?try=jam`, `ramp.html?try=exit`
 - Plain-English pages with a short “How to use this page” guide. A **Show the math** switch in the header reveals every
   formula, symbol and HCM number; the page remembers your choice. With the math off, movements and lanes have plain
   names (“North side · left turn”, “Straight + right”) instead of engineering codes (φ5, SB, LTR, v/c)
@@ -44,7 +44,7 @@ Built by Jayden Jimenez, civil engineering student (transportation).
 - A traffic level slider (25–250%) that scales every volume at once, and shows how far your timing can go
 - "Most cars per hour": tries every cycle length, charts cars per hour against delay, marks the least-delay
   and most-cars cycles, applies one with a click, and checks them in the simulation
-- A [toll ramp and ramp meter page](ramp.html): an Orlando-style on-ramp with a toll plaza (a cash lane where cars stop and an E-PASS lane where they don't, or
+- A [toll ramp and ramp meter page](ramp.html): a freeway exit, then an Orlando-style on-ramp with a toll plaza (a cash lane where cars stop and an E-PASS lane where they don't, or
   all-electronic) and a long merge lane graded with the HCM merge density, in the Cell Transmission Model with merge capacity,
   capacity drop, ramp storage and spillback; no meter, fixed-rate or responsive metering with queue override;
   a 3D view of the merge, the toll plaza or the whole freeway (or a flat view), charts over time, speed heatmaps, and your meter compared with no meter
@@ -85,7 +85,7 @@ Then open http://localhost:8765. The tests are at http://localhost:8765/tests/.
 | `js/daytime.js` | Time of day: hourly traffic, rush-hour direction, and the timing plan for each part of the day |
 | `js/webster.js` | Webster's method: flow ratios, lost time, optimum cycle, green split |
 | `js/throughput.js` | Most cars per hour: capacity multiple, a sweep over cycle lengths, and a simulation check |
-| `js/ramp.js` | Toll ramp: toll plaza capacity, merge density, freeway capacity, flow–density diagram, Cell Transmission Model, merge, meter rates, ramp queue |
+| `js/ramp.js` | Toll ramp: toll plaza capacity, merge density, freeway capacity, flow–density diagram, Cell Transmission Model, exit, merge, meter rates, ramp queue |
 | `js/ramp-app.js` | The ramp page: inputs, animation, charts, heatmaps and formulas |
 | `js/corridor.js` | Corridor coordination: travel times, offsets, bandwidth, offset search, car simulation |
 | `js/show-math.js` | The “Show the math” switch shared by the three simulator pages |

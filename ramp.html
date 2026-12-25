@@ -43,7 +43,7 @@
     <section class="card full intro">
       <h2>How to use this page</h2>
       <ol class="intro-steps">
-        <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway glows light blue where cars slow down. Ramp cars pass the toll plaza, speed up in the merge lane, then slip in.</li>
+        <li><b>Watch rush hour.</b> 2½ hours of traffic, sped up. The freeway glows light blue where cars slow down. Some cars get off at the exit. Ramp cars pass the toll plaza, speed up in the merge lane, then slip in.</li>
         <li><b>Change the ramp.</b> Change how many drivers pay cash, or make the toll all-electronic. Then try the ramp meter: no meter, a fixed rate, or one that adjusts itself, and try different amounts of traffic.</li>
         <li><b>Compare.</b> The table shows how much time everyone lost, with your meter and with no meter at all.</li>
       </ol>
@@ -57,6 +57,7 @@
       <div class="try-row">
         <button class="btn" type="button" data-try="cash" aria-pressed="false">Cash line backs up</button>
         <button class="btn" type="button" data-try="jam" aria-pressed="false">Freeway jams at the merge</button>
+        <button class="btn" type="button" data-try="exit" aria-pressed="false">Cars getting off at the exit</button>
         <button class="btn" type="button" data-try="normal" aria-pressed="false">Back to normal</button>
       </div>
       <div class="try-note" id="tryNote" aria-live="polite" hidden>
@@ -70,7 +71,7 @@
     <section class="card sim-card scene-card">
       <div class="sim-view" id="freewayView">
       <canvas id="freeway3d" class="scene3d" aria-hidden="true"></canvas>
-      <canvas id="freeway" role="img" tabindex="0" aria-label="A freeway seen from above with an on-ramp joining on the right through a toll plaza and a long merge lane. The road is shaded by speed; queued cars wait at the plaza."></canvas>
+      <canvas id="freeway" role="img" tabindex="0" aria-label="A freeway seen from above with an exit, then an on-ramp joining on the right through a toll plaza and a long merge lane. The road is shaded by speed; queued cars wait at the plaza."></canvas>
       <div class="view-tools">
         <button id="slideLeft" type="button" aria-label="Move along the freeway, left" title="Move along the freeway">‹</button>
         <button id="slideRight" type="button" aria-label="Move along the freeway, right" title="Move along the freeway">›</button>
@@ -79,7 +80,7 @@
         <button id="viewReset" type="button" aria-label="Reset the camera" title="Reset the camera">⟲</button>
       </div>
       </div>
-      <p class="hint view-hint only-3d" hidden>Ramp cars: <b>purple</b> pays with E-PASS, <b>yellow</b> pays cash. The freeway glows <b>light blue</b> where cars slow down.
+      <p class="hint view-hint only-3d" hidden>Ramp cars: <b>purple</b> pays with E-PASS, <b>yellow</b> pays cash. <b>Green</b> cars take the exit. The freeway glows <b>light blue</b> where cars slow down.
         Drag to look around. The road is drawn shorter than it really is so you can see the cars.</p>
       <div class="playback">
         <button id="playPause" class="btn primary" type="button">Pause</button>
@@ -89,6 +90,7 @@
           <select id="cameraMode">
             <option value="merge">The merge</option>
             <option value="meter">The toll plaza</option>
+            <option value="exit">The exit</option>
             <option value="whole">Whole freeway</option>
           </select>
         </label>
@@ -130,7 +132,9 @@
         <label>Free-flow speed <span class="sym">v<sub>f</sub></span><span class="unit">mph</span>
           <input type="number" data-p="ffs" value="65" min="55" max="75" step="5"></label>
         <label>Freeway traffic <span class="sym">v<sub>up</sub></span><span class="unit">cars/h, busiest hour</span>
-          <input type="number" data-p="upstream" value="6300" min="0" max="12000" step="100"></label>
+          <input type="number" data-p="upstream" value="7000" min="0" max="12000" step="100"></label>
+        <label>Cars taking the exit <span class="sym">P<sub>exit</sub></span><span class="unit">% (0 = no exit)</span>
+          <input type="number" data-p="exitPct" value="10" min="0" max="25" step="1"></label>
         <label>On-ramp traffic <span class="sym">v<sub>ramp</sub></span><span class="unit">cars/h, busiest hour</span>
           <input type="number" data-p="ramp" value="800" min="0" max="3000" step="50"></label>
         <label>Traffic before and after<span class="unit">% of the busiest hour</span>
@@ -142,6 +146,7 @@
         <label>Merge lane length <span class="sym">L<sub>A</sub></span><span class="unit">ft</span>
           <input type="number" data-p="accelFt" value="1200" min="200" max="1500" step="100"></label>
       </div>
+      <p class="hint exit-note" id="exitNote"></p>
       <details class="advanced">
         <summary>Advanced: how the freeway jams</summary>
         <p class="hint"><b>Jam density</b>: how tightly cars pack in a stopped jam. <b>Capacity drop</b>: how many fewer cars a jammed
@@ -212,7 +217,7 @@
     <!-- ===== Results ===== -->
     <section class="card full">
       <h2>Your meter vs. no meter</h2>
-      <p class="hint">The same 2½ hours of traffic, run twice. Time lost counts everyone: on the freeway, waiting on the ramp, and stuck in any jam that backs up past the 2 miles shown.</p>
+      <p class="hint">The same 2½ hours of traffic, run twice. Time lost counts everyone: on the freeway, waiting on the ramp, and stuck in any jam that backs up past the stretch shown.</p>
       <p class="hint swipe-hint">Swipe the table sideways to see every column →</p>
       <div class="table-scroll"><table class="compare" id="results"></table></div>
       <p class="hint" id="resultNote"></p>
@@ -222,7 +227,7 @@
       <div class="tp-tip" id="chartTip" hidden></div>
 
       <h3 class="compare-title">Speed along the freeway over time</h3>
-      <p class="hint">Each picture is the whole run. Time goes right and cars drive upward; the dashed line is where the ramp joins.
+      <p class="hint">Each picture is the whole run. Time goes right and cars drive upward; the dashed line is where the ramp joins and the dotted green line is the exit.
         Light means slow. A light patch spreading down from the dashed line is a jam growing back up the freeway.</p>
       <div class="heatmaps" id="heatmaps"></div>
     </section>
@@ -260,6 +265,14 @@
       </div>
 
       <div class="formula-block">
+        <h3>Cars left after the exit</h3>
+        <p class="formula">v<sub>exit</sub> = P<sub>exit</sub> v<sub>up</sub> &nbsp;·&nbsp; v<sub>thru</sub> = (1 − P<sub>exit</sub>) v<sub>up</sub></p>
+        <p class="plugged" id="mExit"></p>
+        <p class="note">The exit is one lane and carries up to 2,000 cars/h. Cars leave in the order they came, so when a jam reaches the exit,
+          drivers who want to get off have to wait in it like everyone else.</p>
+      </div>
+
+      <div class="formula-block">
         <h3>Cars through the toll plaza</h3>
         <p class="formula">v<sub>toll</sub> = min(P<sub>cash</sub> v<sub>ramp</sub> , 350) + min((1 − P<sub>cash</sub>) v<sub>ramp</sub> , 1200) &nbsp;·&nbsp; all-electronic: c<sub>toll</sub> = 1800 n<sub>r</sub></p>
         <p class="plugged" id="mToll"></p>
@@ -269,7 +282,7 @@
 
       <div class="formula-block">
         <h3>How crowded the merge is (HCM)</h3>
-        <p class="formula">v<sub>12</sub> = P<sub>FM</sub> v<sub>up</sub> &nbsp;·&nbsp; D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub></p>
+        <p class="formula">v<sub>12</sub> = P<sub>FM</sub> v<sub>thru</sub> &nbsp;·&nbsp; D = 5.475 + 0.00734 v<sub>R</sub> + 0.0078 v<sub>12</sub> − 0.00627 L<sub>A</sub></p>
         <p class="plugged" id="mMerge"></p>
         <p class="note">P<sub>FM</sub> is the share of freeway cars in the two right lanes: 1 for 2 lanes, 0.5775 + 0.000028 L<sub>A</sub> for 3 lanes,
           0.2178 − 0.000125 v<sub>R</sub> + 0.01115 L<sub>A</sub> / 45 for 4. Grades: A ≤ 10, B ≤ 20, C ≤ 28, D ≤ 35, E above that, F over capacity.
@@ -278,13 +291,13 @@
 
       <div class="formula-block">
         <h3>Will it break down?</h3>
-        <p class="formula">v<sub>up</sub> + v<sub>toll</sub> &gt; Q ?</p>
+        <p class="formula">v<sub>thru</sub> + v<sub>toll</sub> &gt; Q ?</p>
         <p class="plugged" id="mDemand"></p>
       </div>
 
       <div class="formula-block">
         <h3>Meter rate: demand–capacity</h3>
-        <p class="formula">r = Q − v<sub>up</sub> &nbsp;(within r<sub>min</sub> = 240 n<sub>r</sub>, r<sub>max</sub> = 900 n<sub>r</sub>)</p>
+        <p class="formula">r = Q − v<sub>thru</sub> &nbsp;(within r<sub>min</sub> = 240 n<sub>r</sub>, r<sub>max</sub> = 900 n<sub>r</sub>)</p>
         <p class="plugged" id="mRate"></p>
         <p class="note">The responsive meter recalculates r = margin × Q − q<sub>up</sub> every 20 s, where q<sub>up</sub> is the flow counted by a detector 0.5 mi upstream.</p>
       </div>
@@ -328,7 +341,8 @@
           <tr><th>k<sub>c</sub>, k<sub>j</sub></th><td>Critical density (most flow); jam density (stopped), all lanes</td><td>veh/mi</td></tr>
           <tr><th>w</th><td>Backward wave speed: how fast stop-and-go moves upstream</td><td>mph</td></tr>
           <tr><th>δ</th><td>Capacity drop after breakdown</td><td>%</td></tr>
-          <tr><th>v<sub>up</sub>, v<sub>ramp</sub></th><td>Peak-hour demand on the freeway before the merge, and on the ramp</td><td>veh/h</td></tr>
+          <tr><th>v<sub>up</sub>, v<sub>ramp</sub></th><td>Peak-hour demand on the freeway before the exit, and on the ramp</td><td>veh/h</td></tr>
+          <tr><th>P<sub>exit</sub>, v<sub>exit</sub>, v<sub>thru</sub></th><td>Share of freeway cars that take the exit; how many that is; how many drive on to the merge</td><td>—, veh/h, veh/h</td></tr>
           <tr><th>r</th><td>Meter rate, all ramp lanes together</td><td>veh/h</td></tr>
           <tr><th>v<sub>toll</sub>, c<sub>toll</sub>, P<sub>cash</sub></th><td>Ramp cars that get through the plaza; the most an all-electronic plaza can serve; share of drivers paying cash</td><td>veh/h, veh/h, —</td></tr>
           <tr><th>L<sub>A</sub></th><td>Length of the merge (acceleration) lane</td><td>ft</td></tr>
