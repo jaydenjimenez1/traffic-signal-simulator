@@ -1557,6 +1557,98 @@
     }
   }
 
+  // ---------- "Try this" demos (try-this.js) ----------
+  const START = JSON.parse(JSON.stringify(settings)); // the settings the page opens with
+
+  // Put every input and setting back to how the page opens, so a demo always
+  // starts from the same place. `changes` = what this demo does differently.
+  function startFresh(changes) {
+    for (const input of document.querySelectorAll('.controls-card input, .controls-card select, .day-card input, .day-card select, [data-pedsetting], [data-pedvolume], [data-ite]')) {
+      if (input.type === 'checkbox') input.checked = input.defaultChecked;
+      else if (input.tagName === 'SELECT') input.value = ([...input.options].find((o) => o.defaultSelected) || input.options[0]).value;
+      else input.value = input.defaultValue;
+      input.classList.remove('invalid');
+    }
+    document.querySelectorAll('main .error').forEach((e) => { e.hidden = true; });
+    Object.assign(settings, JSON.parse(JSON.stringify(START)), { control: changes.control });
+    Object.assign(baseDemand, JSON.parse(JSON.stringify(START.demand)));
+    trafficLevel = 1;
+    el('trafficLevelOut').textContent = '100%';
+    Object.assign(day, { on: true, plan: null, waiting: null, mine: null, hour: changes.hour, plans: changes.plans, rate: changes.rate });
+    day.step = Math.floor(day.hour * 4);
+    el('dayBody').hidden = el('dayDemandNote').hidden = false;
+    el('dayPlans').checked = day.plans;
+    el('dayRate').value = day.rate;
+    state.speed = changes.speed;
+    speedSelect.value = state.speed;
+    state.running = true;
+    playPauseBtn.textContent = 'Pause';
+    restartSimulation(); // the number of lanes may have changed, so rebuild the road first
+    applyDemand();
+    if (changes.greens) setGreens(changes.greens);
+    updateDayPlan(true);
+    showControl();
+    // Let some traffic build up first, so there is something to see right away
+    for (let t = 1; t <= changes.warmup; t++) Traffic.advance(state.sim, t);
+    state.t = changes.warmup;
+    renderDay();
+  }
+  // Show the kind of light in settings.control, on an empty road
+  function showControl() {
+    el('controlMode').value = settings.control;
+    document.body.classList.toggle('actuated', Traffic.isActuated(settings));
+    el('suggestBtn').disabled = Traffic.isActuated(settings);
+    restartSimulation();
+    settingsChanged();
+    markSuggestionStale();
+  }
+  const waitOf = (timing, control) => Math.round(evaluatePlan(timing, control).total.simDelay);
+
+  const demos = {
+    rush() {
+      // Too much green for the wide north–south street, too little for the other one
+      startFresh({ control: 'fixed', plans: false, hour: 17, rate: 0, speed: 5, warmup: 1500, greens: { 2: 60, 6: 60, 4: 20, 8: 20 } });
+      const before = waitOf(settings.timing, 'fixed');
+      const line = (a) => Traffic.queueLength(a, state.t);
+      const longest = state.sim.approaches.reduce((x, y) => (line(y) > line(x) ? y : x));
+      return {
+        text: `<b>It's 5 PM and the timing is bad.</b> The north–south street gets 60 s of green and the east–west street gets only 20 s. ` +
+          `Look at the line on the ${SIDE[longest.approach.id].toLowerCase()} side: ${line(longest)} cars. Drivers wait <b>${before} s</b> on average.`,
+        next: {
+          label: 'Fix the timing',
+          run() {
+            const better = Webster.suggest(settings).finalTiming;
+            setGreens(greensOf(better));
+            return {
+              text: `<b>Same cars, better timing.</b> The average wait drops from ${before} s to <b>${waitOf(settings.timing, 'fixed')} s</b>. The greens now match the traffic: ` +
+                `${settings.timing[2].green} s for north–south and ${settings.timing[4].green} s for east–west. Give the line a minute to clear.`,
+            };
+          },
+        },
+      };
+    },
+    night() {
+      startFresh({ control: 'fixed', plans: false, hour: 3, rate: 0, speed: 2, warmup: 60 });
+      const before = waitOf(settings.timing, 'fixed');
+      return {
+        text: `<b>It's 3 AM and the light is a plain timer.</b> It can't see cars, so drivers sit at a red with nobody else around. They wait <b>${before} s</b> on average.`,
+        next: {
+          label: 'Add sensors',
+          run() {
+            const after = waitOf(settings.timing, 'actuated');
+            settings.control = 'actuated';
+            showControl();
+            return { text: `<b>Now sensors in the road see each car.</b> The light changes soon after someone shows up. The average wait drops from ${before} s to <b>${after} s</b>. Watch for the blue glow when a car is on a sensor.` };
+          },
+        },
+      };
+    },
+    normal() {
+      startFresh({ control: 'actuated', plans: true, hour: 7.5, rate: 60, speed: 1, warmup: 0 });
+      return { text: 'Everything is back to how the page opened: a sensor light running through the day from 7:30 AM.' };
+    },
+  };
+
   // ---------- The animation loop ----------
   // requestAnimationFrame calls `frame` right before the browser repaints,
   // usually 60 times per second. Each time, we advance the clock by however
@@ -1612,5 +1704,6 @@
   renderPedTables();
   renderLevelNote();
   renderThroughputFormulas();
+  TryThis.setup(demos);
   requestAnimationFrame(frame);
 })();

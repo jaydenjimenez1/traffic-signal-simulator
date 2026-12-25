@@ -699,9 +699,79 @@
   el('slideRight').addEventListener('click', () => { Ramp3D.slide(1); draw(); });
   el('viewReset').addEventListener('click', () => { Ramp3D.resetView(); draw(); });
 
+  // ---------- "Try this" demos (try-this.js) ----------
+  // Change some inputs and run the model right away. `fresh` puts every other
+  // input back to how the page opens; without it, the rest stays as it is.
+  function setUp({ fresh, toll, meter, cashPct, camera, at, speed }) {
+    if (fresh) {
+      for (const i of inputs) i.value = i.defaultValue;
+      el('override').checked = true;
+      el('dcText').textContent = '';
+      el('scenario').value = view.scenario = 'mine';
+    }
+    if (cashPct !== undefined) document.querySelector('input[data-p="cashPct"]').value = cashPct;
+    el('toll').value = toll;
+    el('meter').value = meter;
+    if (camera) { el('cameraMode').value = camera; Ramp3D.setMode(camera); }
+    el('speed').value = view.speed = speed;
+    view.playing = true;
+    el('playPause').textContent = 'Pause';
+    clearTimeout(pending);
+    showMeterFields();
+    readInputs();
+    run();
+    jumpTo(at);
+  }
+
+  function jamStep(lead) { // no cash, no meter: too many cars reach the merge at once
+    const jam = runs.mine.totals;
+    return {
+      text: `${lead} ${fmt(params.upstream)} freeway cars and ${fmt(params.ramp)} ramp cars want through each hour, more than the freeway can carry. ` +
+        `The merge jams at ${clock(jam.breakdownMin)}, and everyone together loses <b>${fmt(jam.totalDelay)} hours</b>.`,
+      next: {
+        label: 'Turn on the ramp meter',
+        run() {
+          setUp({ toll: 'electronic', meter: 'responsive', camera: 'merge', at: 55, speed: 30 });
+          const t = runs.mine.totals;
+          return {
+            text: `<b>The meter lets ramp cars on one at a time.</b> The merge ${t.breakdownMin === null ? 'never jams' : `jams at ${clock(t.breakdownMin)}`}, and the time lost drops from ${fmt(jam.totalDelay)} hours ` +
+              `to <b>${fmt(t.totalDelay)}</b>. The price: ramp drivers wait up to ${fmt(t.maxWaitMin)} min.`,
+          };
+        },
+      },
+    };
+  }
+
+  const demos = {
+    cash() {
+      setUp({ fresh: true, toll: 'booths', meter: 'none', cashPct: 60, camera: 'meter', at: 70, speed: 10 });
+      const t = runs.mine.totals;
+      return {
+        text: `<b>60% of drivers pay cash.</b> Each one stops about 10 s, so the yellow cars back up and wait as long as <b>${fmt(t.cashWaitMin)} min</b>. ` +
+          `The purple E-PASS cars wait ${t.epassWaitMin < 0.5 ? '<b>0 min</b>' : `up to ${fmt(t.epassWaitMin)} min`} and roll right past.`,
+        next: {
+          label: 'Get rid of cash',
+          run() {
+            setUp({ toll: 'electronic', meter: 'none', camera: 'merge', at: 55, speed: 30 });
+            return jamStep('<b>The toll line is gone, but now the freeway jams.</b> The slow cash lane was holding cars back.');
+          },
+        },
+      };
+    },
+    jam() {
+      setUp({ fresh: true, toll: 'electronic', meter: 'none', camera: 'merge', at: 55, speed: 30 });
+      return jamStep('<b>Too many cars at once.</b>');
+    },
+    normal() {
+      setUp({ fresh: true, toll: 'booths', meter: 'none', camera: 'merge', at: 0, speed: 60 });
+      return { text: 'Everything is back to how the page opened: one cash lane, one E-PASS lane and no ramp meter.' };
+    },
+  };
+
   // ---------- Start ----------
   showMeterFields();
   readInputs();
   run();
+  TryThis.setup(demos);
   requestAnimationFrame(frame);
 })();
