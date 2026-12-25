@@ -1000,6 +1000,7 @@ test('Most cars per hour: the longest allowed cycle, at the cost of delay', (t) 
 });
 
 /* ===================== Ramp metering (Stage 11) ===================== */
+// These use the all-electronic toll, where every ramp car waits in one line.
 
 test('Freeway capacity and the flow–density diagram', (t) => {
   // HCM: c = 2200 + 10 (FFS − 50) = 2200 + 10 × 15 = 2350 pc/h/ln at 65 mph (max 2400)
@@ -1049,25 +1050,25 @@ test('Merge and shockwave', (t) => {
   t.equal('Mainline flow', mg.main, 6200);
   const mg2 = Ramp.merge(7000, 2000, 7050, 0.4);
   t.equal('Both full: mainline gets the rest', mg2.main, 5050);
-  const b = Ramp.breakdown({ ...Ramp.DEFAULTS, ramp: 850 });
+  const b = Ramp.breakdown({ ...Ramp.DEFAULTS, toll: 'electronic', ramp: 850 });
   t.equal('Mainline flow in the queue', b.qMain, 5495);
   t.close('Queue density', b.kQueue, 210.262, 0.001);
   t.close('Shockwave speed', b.u, -7.103, 0.001);
-  t.equal('No breakdown if demand fits', Ramp.breakdown({ ...Ramp.DEFAULTS, ramp: 700 }), null);
+  t.equal('No breakdown if demand fits', Ramp.breakdown({ ...Ramp.DEFAULTS, toll: 'electronic', ramp: 700 }), null);
 });
 
 test('Ramp simulation: no meter breaks down, the fixed meter does not', (t) => {
   // Demand rises from 70% to 100% between minutes 30 and 45. With no meter it passes
   // Q = 7050 when 7100 f = 7050, f = 0.99296: t = 30 + 15 × (0.99296 − 0.7) / 0.3 = 44.6 min.
   // After that the merge discharges about 6345 veh/h.
-  const none = Ramp.simulate({ meter: 'none' }).totals;
+  const none = Ramp.simulate({ toll: 'electronic', meter: 'none' }).totals;
   t.ok('Breaks down between 44 and 48 min', none.breakdownMin > 44 && none.breakdownMin < 48);
   t.close('Peak-hour discharge ≈ 6345', none.peakOut, 6345, 60);
   // Fixed meter at 750: the ramp is above 750 when 800 f > 750, f > 0.9375,
   // from 30 + 15 × 0.2375 / 0.3 = 41.875 min. The excess rises to 50 veh/h over 3.125 min:
   //   0.5 × 50 × 3.125 / 60 = 1.302 cars; the peak hour adds 50; the fall adds 1.302 → 52.60 cars
   //   longest wait ≈ 52.6 / 750 h = 4.21 min
-  const r = Ramp.simulate({ meter: 'fixed', rate: 750 });
+  const r = Ramp.simulate({ toll: 'electronic', meter: 'fixed', rate: 750 });
   const f = r.totals;
   t.equal('No breakdown', f.breakdownMin, null);
   t.close('Peak-hour discharge ≈ 7050', f.peakOut, 7050, 10);
@@ -1080,44 +1081,48 @@ test('Ramp simulation: no meter breaks down, the fixed meter does not', (t) => {
 test('Ramp simulation: spillback and the queue override', (t) => {
   // Ramp 1000 veh/h with r = 750: excess 250 veh/h fills 160 cars in 160 / 250 h = 38 min.
   // Without the override the queue spills onto the street; with it, the meter lets more in.
-  const off = Ramp.simulate({ meter: 'fixed', rate: 750, ramp: 1000, override: false }).totals;
+  const off = Ramp.simulate({ toll: 'electronic', meter: 'fixed', rate: 750, ramp: 1000, override: false }).totals;
   t.ok('Spills back without the override', off.spillMin > 30);
-  const on = Ramp.simulate({ meter: 'fixed', rate: 750, ramp: 1000, override: true }).totals;
+  const on = Ramp.simulate({ toll: 'electronic', meter: 'fixed', rate: 750, ramp: 1000, override: true }).totals;
   t.equal('No spillback with the override', on.spillMin, 0);
   t.ok('Queue held at about 90% of storage', on.maxQueue < 0.9 * 160 + 1);
   t.ok('But the extra cars break down the merge', on.breakdownMin !== null);
 });
 
-/* ===================== Toll plaza and merge lane (Stage 21) ===================== */
+/* ===================== Toll plaza and merge lane (Stages 21 and 22) ===================== */
 
-test('Toll plaza: cars per hour it can serve', (t) => {
-  // 2 booths × 350 = 700 cash cars/h. With 20% paying cash: 700 / 0.2 = 3500 cars/h in all.
-  // 2 E-PASS lanes × 1200 = 2400. With 80% on E-PASS: 2400 / 0.8 = 3000 cars/h. The smaller one rules: 3000.
-  // 1 booth, 50% cash: 350 / 0.5 = 700 (E-PASS side: 2400 / 0.5 = 4800) → 700.
-  // All-electronic: 2 lanes × 1800 = 3600.
+test('Toll plaza: cars per hour each lane serves', (t) => {
+  // Ramp 800, 45% cash: cash 360 → only 350 get through; E-PASS 440 (of 1200) → 790 in all.
+  // 60% cash: 480 → 350, plus 320 → 670. All-electronic: 2 × 1800 = 3600.
   const p = Ramp.DEFAULTS;
-  const a = Ramp.tollCapacity(p);
-  t.close('Cash side', a.cash, 3500, 1e-9);
-  t.close('E-PASS side', a.epass, 3000, 1e-9);
-  t.close('Plaza', a.cap, 3000, 1e-9);
-  t.close('One booth, half pay cash', Ramp.tollCapacity({ ...p, booths: 1, cashPct: 50 }).cap, 700, 1e-9);
-  t.close('Nobody pays cash', Ramp.tollCapacity({ ...p, cashPct: 0 }).cap, 2400, 1e-9);
+  t.close('45% cash', Ramp.tollServed(p, 800), 790, 1e-9);
+  t.close('60% cash', Ramp.tollServed({ ...p, cashPct: 60 }, 800), 670, 1e-9);
+  t.close('Nobody pays cash, too many E-PASS cars', Ramp.tollServed({ ...p, cashPct: 0 }, 1500), 1200, 1e-9);
   t.equal('All-electronic', Ramp.tollCapacity({ ...p, toll: 'electronic' }).cap, 3600);
   t.equal('No toll', Ramp.tollCapacity({ ...p, toll: 'none' }).cap, 4000);
 });
 
-test('Toll plaza: a slow plaza holds cars back like a meter', (t) => {
-  // Plaza at 700 cars/h, ramp 800, no meter: 6300 + 700 = 7000 ≤ 7050, so the merge never breaks down.
-  // Ramp queue: 800 f > 700 when f > 0.875, from 30 + 15 × 0.175 / 0.3 = 38.75 min. The excess rises to
-  // 100 veh/h over 6.25 min: 0.5 × 100 × 6.25 / 60 = 5.208 cars; peak hour 100; fall 5.208 → 110.42 cars
-  const slow = { booths: 1, cashPct: 50, meter: 'none' };
+test('Toll plaza: the cash line never holds up E-PASS', (t) => {
+  // 60% cash, no meter: 6300 + 670 = 6970 ≤ 7050, so the merge never breaks down.
+  // Cash line: 480 f > 350 when f > 0.72917, from 30 + 15 × 0.02917 / 0.3 = 31.458 min. The excess rises to
+  // 130 veh/h over 13.542 min: 0.5 × 130 × 13.542 / 60 = 14.67 cars; peak hour 130; fall 14.67 → 159.34 cars
+  // Longest cash wait ≈ 159.34 / 350 h = 27.3 min. E-PASS: 320 is far under 1200 → no line, no wait.
+  const slow = { cashPct: 60, meter: 'none' };
   const s = Ramp.simulate(slow).totals;
+  t.close('Longest cash line', s.maxCash, 159.34, 0.3);
+  t.close('Longest cash wait', s.cashWaitMin, 27.3, 0.3);
+  t.close('No E-PASS line', s.maxEpass, 0, 1e-6);
+  t.equal('No E-PASS wait', s.epassWaitMin, 0);
   t.equal('No breakdown', s.breakdownMin, null);
-  t.close('Longest ramp queue', s.maxQueue, 110.42, 0.2);
-  t.close('No cars lost', s.arrived - s.departed - s.left, 0, 1e-6);
   t.equal('Formula agrees: no breakdown', Ramp.breakdown({ ...Ramp.DEFAULTS, ...slow }), null);
-  const fast = Ramp.simulate({ toll: 'electronic', meter: 'none' }).totals;
-  t.ok('All-electronic, no meter: the merge breaks down', fast.breakdownMin !== null);
+  t.ok('The cash lane (80 cars) spills onto the street', s.spillMin > 0);
+  t.close('No cars lost', s.arrived - s.departed - s.left, 0, 1e-6);
+  // A meter stops both lanes. At 600/h for 800 cars, with 20% cash (160/h), each lane gets up to half (300):
+  // cash gets its 160 and E-PASS the other 440 of its 640, so only E-PASS builds a line.
+  const m = Ramp.simulate({ cashPct: 20, meter: 'fixed', rate: 600, override: false }).totals;
+  t.close('Meter: cash keeps up', m.maxCash, 0, 1e-6);
+  t.ok('Meter: E-PASS has to wait', m.maxEpass > 200);
+  t.close('Meter: no cars lost', m.arrived - m.departed - m.left, 0, 1e-6);
 });
 
 test('Merge lane length: HCM merge density', (t) => {
