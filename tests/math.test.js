@@ -1146,6 +1146,51 @@ test('Merge lane length: HCM merge density', (t) => {
   t.equal('5 lanes: not covered', Ramp.mergeQuality({ ...p, mainLanes: 5 }, 6300, 800), null);
 });
 
+/* ===================== Exit before the on-ramp (Stage 24) ===================== */
+
+test('Exit: cars left on the freeway, and where the exit is', (t) => {
+  // v_up = 7000, 10% exit: 700 get off, v_thru = 0.9 × 7000 = 6300. No exit: all 7000 stay.
+  // 11,000 cars on 5 lanes (Q = 11,750) at 25%: 2750 want off but the ramp carries 2000,
+  //   so only 2000 / 0.25 = 8000 cars get past the exit's spot: v_thru = 0.75 × 8000 = 6000
+  // 8000 cars on 3 lanes: the freeway brings only Q = 7050: v_thru = 0.9 × 7050 = 6345
+  // Distance: 0.8 + 1.4 × 2000 / 5280 = 1.3303 mi
+  const p = { ...Ramp.DEFAULTS, upstream: 7000, exitPct: 10 };
+  t.close('10% exit', Ramp.throughFlow(p), 6300, 1e-9);
+  t.equal('No exit', Ramp.throughFlow({ ...p, exitPct: 0 }), 7000);
+  t.close('Exit ramp full', Ramp.throughFlow({ ...p, mainLanes: 5, upstream: 11000, exitPct: 25 }), 6000, 1e-9);
+  t.close('Freeway full', Ramp.throughFlow({ ...p, upstream: 8000 }), 6345, 1e-9);
+  t.close('Distance to the merge', Ramp.exitDistance(p), 1.3303, 1e-4);
+  t.close('Room for the ramp: 7050 − 6300', Ramp.demandCapacityRate(p).raw, 750, 1e-9);
+});
+
+test('Exit: diverge rule', (t) => {
+  // Plenty of room: 5000 arrive, 10% off: 4500 drive on, 500 exit
+  // Jam ahead takes only 3600: total = 3600 / 0.9 = 4000, so 400 exit even though the exit ramp is empty
+  // Exit ramp full: 25% of 9000 = 2250 > 2000: total = 2000 / 0.25 = 8000, so 6000 drive on
+  const a = Ramp.diverge(5000, 7050, 0.1), b = Ramp.diverge(5000, 3600, 0.1), c = Ramp.diverge(9000, 11750, 0.25);
+  t.close('Free: drive on', a.main, 4500, 1e-9);
+  t.close('Free: exit', a.exit, 500, 1e-9);
+  t.close('Jam ahead: drive on', b.main, 3600, 1e-9);
+  t.close('Jam ahead: exiting cars are stuck too', b.exit, 400, 1e-9);
+  t.close('Exit full: exit', c.exit, 2000, 1e-9);
+  t.close('Exit full: drive on', c.main, 6000, 1e-9);
+});
+
+test('Exit: 15% getting off prevents the jam that 10% does not', (t) => {
+  // All-electronic toll, no meter. 10%: 6300 + 800 = 7100 > 7050: jams. 15%: 5950 + 800 = 6750: fits.
+  // With 15%, 0.15 × 7000 = 1050 cars get off in the peak hour and 6750 pass the merge.
+  // With 10%, the jam reaches the exit, so fewer than 700 get off.
+  const base = { toll: 'electronic', meter: 'none', upstream: 7000 };
+  const few = Ramp.simulate({ ...base, exitPct: 10 }).totals, more = Ramp.simulate({ ...base, exitPct: 15 }).totals;
+  t.ok('10%: jams', few.breakdownMin !== null);
+  t.ok('10%: exiting drivers get stuck', few.peakExit < 690);
+  t.equal('15%: never jams', more.breakdownMin, null);
+  t.close('15%: cars that got off', more.peakExit, 1050, 1);
+  t.close('15%: cars past the merge', more.peakOut, 6750, 5);
+  t.close('No cars lost, 10%', few.arrived - few.departed - few.left, 0, 1e-6);
+  t.close('No cars lost, 15%', more.arrived - more.departed - more.left, 0, 1e-6);
+});
+
 /* ===================== Corridor coordination (Stage 12) ===================== */
 
 test('Corridor: travel times and green-wave offsets', (t) => {
