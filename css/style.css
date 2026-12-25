@@ -525,6 +525,8 @@ body:not(.math-hidden) .plain-only { display: none !important; }
 @media (max-width: 940px) { .try-note { scroll-margin-top: 118px; } } /* the top bar has two rows here */
 @media (max-width: 600px) { .try-note { scroll-margin-top: 12px; } .try-row { gap: 8px; } .try-row .btn { padding: 6px 11px; font-size: 0.9rem; } }
 
+.exit-note { margin-top: 14px; }
+
 .math-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .math-cta h2 { margin: 0 0 4px; }
 .math-cta p { margin: 0; color: var(--muted); }
