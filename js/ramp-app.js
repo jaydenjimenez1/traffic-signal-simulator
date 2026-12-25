@@ -68,7 +68,7 @@
     readInputs();
     const dc = Ramp.demandCapacityRate(params);
     document.querySelector('input[data-p="rate"]').value = Math.round(dc.rate);
-    el('dcText').innerHTML = `The freeway fits ${fmt(Ramp.diagram(params).Q)} cars/h and already has ${fmt(params.upstream)}, ` +
+    el('dcText').innerHTML = `The freeway fits ${fmt(Ramp.diagram(params).Q)} cars/h and already has ${fmt(Ramp.throughFlow(params))}, ` +
       `so ${dc.raw !== dc.rate ? `the room is ${fmt(dc.raw)}, kept within the meter's limits: <b>${fmt(dc.rate)} cars/h</b>` : `the room is <b>${fmt(dc.raw)} cars/h</b>`}.`;
     changed();
   });
@@ -82,6 +82,7 @@
     renderMath();
     renderMeterNote();
     renderTollNote();
+    renderExitNote();
     resetParticles();
   }
 
@@ -93,6 +94,7 @@
     // [label, mine, none, value for comparing (lower is better unless `higher`), higher]
     const rows = [
       ['Cars past the merge in the peak hour', `${fmt(a.peakOut)} cars/h`, `${fmt(b.peakOut)} cars/h`, a.peakOut, b.peakOut, true],
+      ...(params.exitPct > 0 ? [['Cars that got off at the exit in the peak hour', `${fmt(a.peakExit)} cars/h`, `${fmt(b.peakExit)} cars/h`, a.peakExit, b.peakExit, true]] : []),
       ['Time lost, everyone', `${fmt(a.totalDelay, 1)} h`, `${fmt(b.totalDelay, 1)} h`, a.totalDelay, b.totalDelay],
       ['… on the freeway', `${fmt(a.mainDelay, 1)} h`, `${fmt(b.mainDelay, 1)} h`, a.mainDelay, b.mainDelay],
       ['… on the ramp', `${fmt(a.rampDelay, 1)} h`, `${fmt(b.rampDelay, 1)} h`, a.rampDelay, b.rampDelay],
@@ -118,15 +120,15 @@
   }
 
   function summary(a, b) {
-    const p = params;
+    const p = params, main = Ramp.throughFlow(p); // freeway cars that reach the ramp
     const served = Ramp.tollServed(p, p.ramp);
     if (b.breakdownMin === null && p.ramp > served) {
       return `<b>The toll plaza is acting like a meter.</b> It can only serve ${fmt(served)} of the ${fmt(p.ramp)} ramp cars per hour, so even with no meter
-        ${fmt(p.upstream)} + ${fmt(served)} = ${fmt(p.upstream + served)} cars/h reach the merge, and it never breaks down. The price is the line at the plaza:
+        ${fmt(main)} + ${fmt(served)} = ${fmt(main + served)} cars/h reach the merge, and it never breaks down. The price is the line at the plaza:
         up to ${fmt(b.maxWaitMin, 1)} min${p.toll === 'booths' ? ` for cash drivers and ${fmt(b.epassWaitMin, 1)} min for E-PASS drivers` : ''} with no meter.`;
     }
     if (b.breakdownMin === null) {
-      return `Without a meter, the merge never breaks down: mainline + ramp at the peak is ${fmt(p.upstream + p.ramp)} cars/h, within its capacity of
+      return `Without a meter, the merge never breaks down: mainline + ramp at the peak is ${fmt(main + p.ramp)} cars/h, within its capacity of
         ${fmt(Ramp.diagram(p).Q)} cars/h. A meter here only makes ramp drivers wait. Turn up the demand to see when it starts to matter.`;
     }
     if (p.meter === 'none') return `With no meter, the merge breaks down at ${clock(b.breakdownMin)}. Choose a meter to compare.`;
@@ -145,9 +147,18 @@
   // How the plaza and the merge lane are doing, in plain words
   function rampFlowNow(p) { // cars per hour that get onto the freeway in the busiest hour
     const lim = Ramp.rateLimits(p), Q = Ramp.diagram(p).Q;
-    const meter = p.meter === 'none' ? Infinity : p.meter === 'fixed' ? p.rate : Ramp.responsiveRate(Q, p.margin, p.upstream, lim);
+    const meter = p.meter === 'none' ? Infinity : p.meter === 'fixed' ? p.rate : Ramp.responsiveRate(Q, p.margin, Ramp.throughFlow(p), lim);
     return Math.min(meter, Ramp.tollServed(p, p.ramp));
   }
+  function renderExitNote() {
+    const p = params, off = (p.upstream * p.exitPct) / 100, main = Ramp.throughFlow(p), Q = Ramp.diagram(p).Q;
+    const room = Q - main, want = Ramp.tollServed(p, p.ramp);
+    el('exitNote').innerHTML = !p.exitPct ? 'No exit: every freeway car drives on to the merge.'
+      : off > Ramp.EXIT_CAP ? `<b>The exit is too small.</b> ${fmt(off)} cars/h want off and its one lane carries ${fmt(Ramp.EXIT_CAP)}, so the freeway backs up before it.`
+      : `<b>${fmt(off)}</b> of ${fmt(p.upstream)} cars/h get off, so <b>${fmt(main)}</b> drive on. That leaves room for ${fmt(Math.max(0, room))} ramp cars, and ${fmt(want)} come through the plaza: ` +
+        (want <= room ? 'they all fit.' : '<b>too many, so the merge jams</b> unless a meter holds some back.');
+  }
+
   function renderTollNote() {
     const p = params, c = Ramp.tollCapacity(p).cap, vC = (p.ramp * p.cashPct) / 100, vE = p.ramp - vC;
     const meterOn = p.meter !== 'none';
@@ -159,7 +170,7 @@
         (vE > Ramp.EPASS_CAP ? 'so <b>a line builds here too</b>.' : meterOn ? 'so the toll never slows it. The ramp meter can still stop it.' : 'so cars roll straight through, past any cash line.')
       : `This plaza can serve <b>${fmt(c)} cars/h</b>, and ${fmt(p.ramp)} arrive in the busiest hour: ` +
         (p.ramp <= c ? 'it keeps up.' : '<b>it can\'t keep up, so a line builds at the plaza.</b>');
-    const q = Ramp.mergeQuality(p, p.upstream, rampFlowNow(p));
+    const q = Ramp.mergeQuality(p, Ramp.throughFlow(p), rampFlowNow(p));
     el('mergeNote').innerHTML = !q ? '' : q.over
       ? 'Merge comfort grade: <b>F</b>. More cars than the freeway can carry, and a longer merge lane can\'t fix that.'
       : `Merge comfort grade: <b>${q.los}</b> (A is best) with a ${fmt(p.accelFt)} ft merge lane. A longer lane gives drivers more room to find a gap.`;
@@ -173,9 +184,9 @@
       return;
     }
     const served = Ramp.tollServed(p, p.ramp), on = served < p.ramp ? Math.min(p.rate, served) : p.rate; // the plaza may be slower than the meter
-    const total = p.upstream + on;
+    const total = Ramp.throughFlow(p) + on;
     const out = p.rate < lim.min || p.rate > lim.max ? ` <span class="warn-text">A ${p.rampLanes}-lane meter can only run ${fmt(lim.min)}–${fmt(lim.max)} cars/h.</span>` : '';
-    el('meterNote').innerHTML = `In the busiest hour, ${fmt(p.upstream)} freeway cars + ${fmt(on)} let on = ${fmt(total)} cars/h, and the freeway fits ${fmt(d.Q)}` +
+    el('meterNote').innerHTML = `In the busiest hour, ${fmt(Ramp.throughFlow(p))} freeway cars + ${fmt(on)} let on = ${fmt(total)} cars/h, and the freeway fits ${fmt(d.Q)}` +
       (total <= d.Q ? ': it fits.' : ': <b>too many, so the merge will jam.</b>') +
       `<span class="math-only"> (${fmt(total)} ${total <= d.Q ? '≤' : '>'} Q = ${fmt(d.Q)})</span>` + out;
   }
@@ -295,7 +306,7 @@
           <div class="heat-now"></div></div>
         <div class="heat-axis"><span>0</span><span>Minutes →</span><span>150</span></div>
       </figure>`).join('') +
-      `<p class="note">Bottom edge: 2 mi before the merge · dashed line: the merge · top edge: ${fmt(r0.nDown * r0.dx, 1)} mi after it.</p>`;
+      `<p class="note">Bottom edge: ${fmt(r0.nUp * r0.dx, 1)} mi before the merge · dashed line: the merge ·${r0.exit > 0 ? ` dotted line: the exit, ${fmt((r0.merge - r0.exit) * r0.dx, 1)} mi before it ·` : ''} top edge: ${fmt(r0.nDown * r0.dx, 1)} mi after it.</p>`;
     for (const canvas of el('heatmaps').querySelectorAll('canvas')) {
       const r = runs[canvas.dataset.heat];
       const cols = r.cells.length, rows = r.cells[0].speed.length;
@@ -309,6 +320,7 @@
       }
       ctx.strokeStyle = '#ffffff'; ctx.setLineDash([3, 3]); ctx.lineWidth = 0.6;
       ctx.beginPath(); ctx.moveTo(0, rows - r.merge - 0.5); ctx.lineTo(cols, rows - r.merge - 0.5); ctx.stroke();
+      if (r.exit > 0) { ctx.strokeStyle = '#5fe08f'; ctx.setLineDash([1, 3]); ctx.beginPath(); ctx.moveTo(0, rows - r.exit - 0.5); ctx.lineTo(cols, rows - r.exit - 0.5); ctx.stroke(); }
       const tip = el('chartTip'), host = el('charts').parentElement;
       canvas.addEventListener('pointermove', (event) => {
         const box = canvas.getBoundingClientRect();
@@ -332,11 +344,16 @@
 
   // ---------- Formulas with your numbers ----------
   function renderMath() {
-    const p = params, d = Ramp.diagram(p), lim = Ramp.rateLimits(p), store = Ramp.storage(p);
+    const p = params, d = Ramp.diagram(p), lim = Ramp.rateLimits(p), store = Ramp.storage(p), main = Ramp.throughFlow(p);
     el('mCap').innerHTML = `c = 2200 + 10 × (${fmt(p.ffs)} − 50) = <b>${fmt(d.c)} veh/h/lane</b> → Q = ${fmt(p.mainLanes)} × ${fmt(d.c)} = <b>${fmt(d.Q)} veh/h</b>`;
     el('mFD').innerHTML = `k<sub>c</sub> = ${fmt(d.Q)} / ${fmt(p.ffs)} = <b>${fmt(d.kc, 1)} veh/mi</b> · k<sub>j</sub> = ${fmt(p.mainLanes)} × ${fmt(p.jamDensity)} = <b>${fmt(d.kj)} veh/mi</b>` +
       `<br>w = ${fmt(d.Q)} / (${fmt(d.kj)} − ${fmt(d.kc, 1)}) = <b>${fmt(d.w, 2)} mph</b>`;
     el('mDrop').innerHTML = `Q<sub>drop</sub> = (1 − ${fmt(p.capDrop / 100, 2)}) × ${fmt(d.Q)} = <b>${fmt(d.Qdrop)} veh/h</b>`;
+    const off = (p.upstream * p.exitPct) / 100, short = p.exitPct > 0 && Math.abs(main + off - p.upstream) > 0.5;
+    el('mExit').innerHTML = !p.exitPct ? `No exit: v<sub>thru</sub> = v<sub>up</sub> = <b>${fmt(main)} veh/h</b>`
+      : `v<sub>exit</sub> = ${fmt(p.exitPct / 100, 2)} × ${fmt(p.upstream)} = <b>${fmt(off)} veh/h</b> · v<sub>thru</sub> = (1 − ${fmt(p.exitPct / 100, 2)}) × ${fmt(p.upstream)} = <b>${fmt(p.upstream - off)} veh/h</b>` +
+        (short ? `<br>That's more than the freeway (${fmt(d.Q)}) or the exit (${fmt(Ramp.EXIT_CAP)}) can carry, so only <b>${fmt(main)} veh/h</b> reach the on-ramp.` : '') +
+        `<br>The exit is 0.8 + 1.4 × ${fmt(p.storageFt)} / 5280 = <b>${fmt(Ramp.exitDistance(p), 2)} mi</b> before the merge, rounded up to a whole cell`;
     const toll = Ramp.tollCapacity(p), cash = p.cashPct / 100, served = Ramp.tollServed(p, p.ramp);
     const vC = p.ramp * cash, vE = p.ramp - vC;
     el('mToll').innerHTML = p.toll === 'none' ? `No toll: the ramp itself can carry about 2,000 × ${fmt(p.rampLanes)} = <b>${fmt(toll.cap)} veh/h</b>`
@@ -344,18 +361,18 @@
       : `cash: ${fmt(cash, 2)} × ${fmt(p.ramp)} = ${fmt(vC)} → min(${fmt(vC)}, 350) = <b>${fmt(Math.min(vC, toll.cash))}</b>` +
         `<br>E-PASS: ${fmt(1 - cash, 2)} × ${fmt(p.ramp)} = ${fmt(vE)} → min(${fmt(vE)}, 1200) = <b>${fmt(Math.min(vE, toll.epass))}</b>` +
         `<br>v<sub>toll</sub> = <b>${fmt(served)} veh/h</b> get through · each cash car stops 3600 / 350 = <b>10.3 s</b>`;
-    const vR = rampFlowNow(p), mq = Ramp.mergeQuality(p, p.upstream, vR);
+    const vR = rampFlowNow(p), mq = Ramp.mergeQuality(p, main, vR);
     el('mMerge').innerHTML = !mq ? 'The HCM formula covers 2 to 4 freeway lanes, so there is no result for 5.'
-      : `P<sub>FM</sub> = ${fmt(mq.pfm, 4)} → v<sub>12</sub> = <b>${fmt(mq.v12)} veh/h</b>${Math.abs(mq.v12 - mq.pfm * p.upstream) > 0.5 ? ' (adjusted, because the outer lanes can\'t hold the rest)' : ''}` +
+      : `P<sub>FM</sub> = ${fmt(mq.pfm, 4)} → v<sub>12</sub> = <b>${fmt(mq.v12)} veh/h</b>${Math.abs(mq.v12 - mq.pfm * main) > 0.5 ? ' (adjusted, because the outer lanes can\'t hold the rest)' : ''}` +
         `<br>D = 5.475 + 0.00734 × ${fmt(vR)} + 0.0078 × ${fmt(mq.v12)} − 0.00627 × ${fmt(p.accelFt)} = <b>${fmt(mq.density, 1)} veh/mi/lane</b> → grade <b>${mq.los}</b>` +
-        (mq.over ? ` (${fmt(p.upstream)} + ${fmt(vR)} is over ${fmt(d.Q)})` : '');
-    const vOn = served, total = p.upstream + vOn;
-    el('mDemand').innerHTML = `${fmt(p.upstream)} + ${fmt(vOn)} = <b>${fmt(total)} veh/h</b> ${total > d.Q ? '&gt;' : '≤'} ${fmt(d.Q)}: ` +
+        (mq.over ? ` (${fmt(main)} + ${fmt(vR)} is over ${fmt(d.Q)})` : '');
+    const vOn = served, total = main + vOn;
+    el('mDemand').innerHTML = `${fmt(main)} + ${fmt(vOn)} = <b>${fmt(total)} veh/h</b> ${total > d.Q ? '&gt;' : '≤'} ${fmt(d.Q)}: ` +
       (total > d.Q ? '<b>yes, without a meter it breaks down</b> in the peak.' : 'no, it fits without a meter.');
     const dc = Ramp.demandCapacityRate(p);
-    el('mRate').innerHTML = `r = ${fmt(d.Q)} − ${fmt(p.upstream)} = ${fmt(dc.raw)}` +
+    el('mRate').innerHTML = `r = ${fmt(d.Q)} − ${fmt(main)} = ${fmt(dc.raw)}` +
       (dc.raw !== dc.rate ? ` → limited to <b>${fmt(dc.rate)} veh/h</b> (${fmt(lim.min)}–${fmt(lim.max)})` : ` = <b>${fmt(dc.rate)} veh/h</b>`);
-    const rMeter = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? Ramp.responsiveRate(d.Q, p.margin, p.upstream, lim) : dc.rate;
+    const rMeter = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? Ramp.responsiveRate(d.Q, p.margin, main, lim) : dc.rate;
     const r = served < p.ramp ? Math.min(rMeter, served) : rMeter;
     const rName = r < rMeter ? 'the toll plaza as the limit' : p.meter === 'fixed' ? 'your rate' : p.meter === 'responsive' ? 'the responsive rate at the peak' : 'the demand–capacity rate';
     el('mCycle').innerHTML = `With ${rName}, r = ${fmt(r)}: cycle = 3600 × ${fmt(p.rampLanes)} / ${fmt(r)} = <b>${fmt((3600 * p.rampLanes) / r, 1)} s</b> per car in each lane`;
@@ -376,9 +393,9 @@
     el('mShock').innerHTML = !b
       ? 'No breakdown with these volumes, so no queue on the freeway.'
       : `Inside the queue, mainline flow q<sub>2</sub> = ${fmt(d.Qdrop)} − ${fmt(b.ramp)} = ${fmt(b.qMain)} veh/h at k<sub>2</sub> = ${fmt(d.kj)} − ${fmt(b.qMain)} / ${fmt(d.w, 2)} = ${fmt(b.kQueue, 1)} veh/mi` +
-        `<br>Arriving: q<sub>1</sub> = ${fmt(p.upstream)} veh/h at k<sub>1</sub> = ${fmt(p.upstream)} / ${fmt(p.ffs)} = ${fmt(b.kUp, 1)} veh/mi` +
-        `<br>u = (${fmt(b.qMain)} − ${fmt(p.upstream)}) / (${fmt(b.kQueue, 1)} − ${fmt(b.kUp, 1)}) = <b>−${fmt(Math.abs(b.u), 2)} mph</b> (minus = upstream): with no meter, the back of the queue moves ` +
-        `${fmt(Math.abs(b.u), 1)} miles upstream every hour of the peak`;
+        `<br>Arriving: q<sub>1</sub> = ${fmt(b.main)} veh/h at k<sub>1</sub> = ${fmt(b.main)} / ${fmt(p.ffs)} = ${fmt(b.kUp, 1)} veh/mi` +
+        `<br>u = (${fmt(b.qMain)} − ${fmt(b.main)}) / (${fmt(b.kQueue, 1)} − ${fmt(b.kUp, 1)}) = <b>−${fmt(Math.abs(b.u), 2)} mph</b> (minus = upstream): with no meter, the back of the queue moves ` +
+        `${fmt(Math.abs(b.u), 1)} miles upstream every hour of the peak${p.exitPct ? ', until it reaches the exit' : ''}`;
   }
 
   // ---------- Animation ----------
@@ -408,6 +425,7 @@
       w, h, left, right, lenMi, laneW, roadTop, roadBottom: roadTop + laneW * params.mainLanes,
       pxPerMi: (right - left) / lenMi,
       mergeX: left + r.merge * r.dx * ((right - left) / lenMi),
+      exitX: r.exit > 0 ? left + r.exit * r.dx * ((right - left) / lenMi) : null,
     };
   }
 
@@ -427,11 +445,17 @@
       const carsPerLane = (row.density[c] * run.dx) / params.mainLanes / CARS_PER_DOT;
       for (let lane = 0; lane < params.mainLanes; lane++) {
         const n = Math.floor(carsPerLane + Math.random());
-        for (let j = 0; j < n; j++) particles.push({ lane, x: (c + Math.random()) * run.dx });
+        for (let j = 0; j < n; j++) addParticle(run, lane, (c + Math.random()) * run.dx);
       }
     }
     spawnCarry = 0; rampParticles = 0;
     draw();
+  }
+
+  // Before the exit, some of the dots are cars that will get off. They keep to the right lane.
+  function addParticle(run, lane, x) {
+    const off = run.exit > 0 && x < run.exit * run.dx && Math.random() < params.exitPct / 100;
+    particles.push(off ? { lane: params.mainLanes - 1, x, exit: true, down: 0 } : { lane, x });
   }
 
   function stepParticles(dtMin) {
@@ -441,16 +465,17 @@
     const nCells = row.speed.length;
     for (const q of particles) {
       const c = Math.min(nCells - 1, Math.floor(q.x / run.dx));
-      q.x += row.speed[c] * hrs;
+      if (q.exit && q.x >= run.exit * run.dx) q.down += (hrs * 30) / 0.3; // down the exit ramp at about 30 mph
+      else q.x += row.speed[c] * hrs;
     }
-    particles = particles.filter((q) => q.x < geo.lenMi);
+    particles = particles.filter((q) => q.x < geo.lenMi && !(q.down >= 1));
     // New mainline cars arrive at the left edge at the flow entering the first cell
     const series = run.series[Math.max(0, Math.min(run.series.length - 1, Math.round(view.min) - 1))];
     const inflow = row.speed[0] * row.density[0]; // veh/h into the map, from the first cell
     spawnCarry += (inflow * hrs) / CARS_PER_DOT;
     while (spawnCarry >= 1) {
       spawnCarry -= 1;
-      particles.push({ lane: Math.floor(Math.random() * params.mainLanes), x: Math.random() * row.speed[0] * hrs });
+      addParticle(run, Math.floor(Math.random() * params.mainLanes), Math.random() * row.speed[0] * hrs);
     }
     // Cars leaving the meter join the right-hand lane at the merge
     rampParticles += (row.rampFlow * hrs) / CARS_PER_DOT;
@@ -497,6 +522,7 @@
       boxedText(text, Math.max(8, Math.min(g.w - 2 * half - 8, at.x - half)), at.y, 'left', bold);
     };
     label('merge', 'Merge', true);
+    label('exit', 'Exit', true);
     label('meter', lineText(run, row));
     if (row.spill > 0) label('street', `⚠ Queue on the street: ${fmt(row.spill)} cars`, true);
     banner(row, g.h - 30);
@@ -526,7 +552,7 @@
     ctx.fillStyle = '#12303a'; ctx.fillRect(0, 0, g.w, g.h);
 
     // Ramp: a road from the lower left up to the merge, with a meter at the top
-    const rampLen = Math.min(g.mergeX - g.left - 20, g.w * 0.42);
+    const rampLen = Math.min(g.mergeX - g.left - 20, g.w * 0.42, g.exitX === null ? Infinity : g.mergeX - g.exitX - g.w * 0.13);
     const rampW = g.laneW * p.rampLanes;
     const streetY = g.h - 28;
     const rx0 = g.mergeX - rampLen, ry0 = streetY;            // bottom of the ramp (at the street)
@@ -585,6 +611,14 @@
     ctx.fillStyle = meterOn && !greenNow ? '#ef4444' : '#3a3f47'; ctx.beginPath(); ctx.arc(sx + 6, sy - 11, 4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = meterOn && greenNow ? '#22c55e' : '#3a3f47'; ctx.beginPath(); ctx.arc(sx + 6, sy + 1, 4, 0, Math.PI * 2); ctx.fill();
 
+    // The exit: a lane beside the freeway, then a ramp down to the street
+    const ex = g.exitX, exLane = ex - 24, exY = g.roadBottom + g.laneW / 2, exEnd = ex + g.w * 0.085;
+    if (ex !== null) {
+      ctx.fillStyle = ctx.strokeStyle = '#40525e';
+      ctx.beginPath(); ctx.moveTo(exLane - 14, g.roadBottom); ctx.lineTo(exLane, g.roadBottom + g.laneW); ctx.lineTo(ex, g.roadBottom + g.laneW); ctx.lineTo(ex, g.roadBottom); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = g.laneW; ctx.beginPath(); ctx.moveTo(ex - 2, exY); ctx.quadraticCurveTo(exEnd, exY, exEnd, streetY); ctx.stroke();
+    }
+
     // The merge lane beside the freeway: full width for L_A, then a 300 ft taper
     const laneEnd = g.mergeX + (p.accelFt / 5280) * g.pxPerMi, taperEnd = laneEnd + (300 / 5280) * g.pxPerMi;
     ctx.fillStyle = '#40525e'; ctx.beginPath();
@@ -610,6 +644,13 @@
     // Cars (each dot = several cars)
     for (const q of particles) {
       const x = g.left + q.x * g.pxPerMi;
+      if (q.exit) {                                             // green: into the exit lane, then down the ramp
+        const u = q.down, v = 1 - u, into = Math.min(1, Math.max(0, (x - exLane + 8) / 16));
+        const ax = u > 0 ? v * v * ex + 2 * v * u * exEnd + u * u * exEnd : x;
+        const ay = u > 0 ? v * v * exY + 2 * v * u * exY + u * u * streetY : g.roadTop + (q.lane + 0.5 + into) * g.laneW;
+        ctx.fillStyle = '#5fe08f'; ctx.fillRect(ax - 2, ay - 1.5, 4, 3);
+        continue;
+      }
       const along = q.ramp ? (x - g.mergeX) / (laneEnd - g.mergeX) : 1; // ramp cars start in the merge lane, then move over
       const over = q.ramp ? 1 - Math.min(1, Math.max(0, (along - q.slip) / 0.35)) : 0;
       const y = g.roadTop + (q.lane + 0.5 + over) * g.laneW;
@@ -622,6 +663,7 @@
     ctx.fillText('Freeway →', g.left, g.roadTop - 8);
     ctx.textAlign = 'center';
     ctx.fillText('Merge', g.mergeX, g.roadTop - 8);
+    if (g.exitX !== null) ctx.fillText('Exit', g.exitX, g.roadTop - 8);
     ctx.textAlign = 'left';
     ctx.strokeStyle = '#e9f4f8'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(g.mergeX, g.roadTop - 4); ctx.lineTo(g.mergeX, g.roadBottom + 4); ctx.stroke(); ctx.setLineDash([]);
@@ -639,6 +681,7 @@
       : params.toll === 'none' ? 'no meter' : params.toll === 'booths' ? 'no meter' : `no meter, the toll plaza can serve ${fmt(row.rate)} cars/h`;
     const mergeSpeed = row.speed[run.merge];
     el('liveText').textContent = `Minute ${fmt(view.min)}: merge speed ${fmt(mergeSpeed)} mph, ${params.toll === 'booths' ? `${fmt(row.cash)} cars waiting for the cash lane and ${fmt(row.epass)} for E-PASS` : `${fmt(row.queue)} cars waiting on the ramp`}, ${rateText}.` +
+      (run.exit > 0 ? ` ${fmt(params.exitPct)}% of freeway cars take the exit.` : '') +
       (row.origin > 1 ? ` The freeway queue runs past the left edge (${fmt(row.origin)} more cars).` : '') +
       ` Each ${in3d ? 'car shown' : 'dot'} stands for about ${CARS_PER_DOT} cars.`;
   }
@@ -702,7 +745,7 @@
   // ---------- "Try this" demos (try-this.js) ----------
   // Change some inputs and run the model right away. `fresh` puts every other
   // input back to how the page opens; without it, the rest stays as it is.
-  function setUp({ fresh, toll, meter, cashPct, camera, at, speed }) {
+  function setUp({ fresh, toll, meter, cashPct, exitPct, camera, at, speed }) {
     if (fresh) {
       for (const i of inputs) i.value = i.defaultValue;
       el('override').checked = true;
@@ -710,6 +753,7 @@
       el('scenario').value = view.scenario = 'mine';
     }
     if (cashPct !== undefined) document.querySelector('input[data-p="cashPct"]').value = cashPct;
+    if (exitPct !== undefined) document.querySelector('input[data-p="exitPct"]').value = exitPct;
     el('toll').value = toll;
     el('meter').value = meter;
     if (camera) { el('cameraMode').value = camera; Ramp3D.setMode(camera); }
@@ -726,7 +770,7 @@
   function jamStep(lead) { // no cash, no meter: too many cars reach the merge at once
     const jam = runs.mine.totals;
     return {
-      text: `${lead} ${fmt(params.upstream)} freeway cars and ${fmt(params.ramp)} ramp cars want through each hour, more than the freeway can carry. ` +
+      text: `${lead} ${fmt(Ramp.throughFlow(params))} freeway cars and ${fmt(params.ramp)} ramp cars want through each hour, more than the freeway can carry. ` +
         `The merge jams at ${clock(jam.breakdownMin)}, and everyone together loses <b>${fmt(jam.totalDelay)} hours</b>.`,
       next: {
         label: 'Turn on the ramp meter',
@@ -761,6 +805,25 @@
     jam() {
       setUp({ fresh: true, toll: 'electronic', meter: 'none', camera: 'merge', at: 55, speed: 30 });
       return jamStep('<b>Too many cars at once.</b>');
+    },
+    exit() {
+      setUp({ fresh: true, toll: 'booths', meter: 'none', camera: 'exit', at: 57, speed: 10 });
+      const few = runs.mine.totals, was = params.exitPct;
+      return {
+        text: `<b>${fmt(was)}% of freeway cars take the exit.</b> They're the green ones. That isn't quite enough to make room for the ramp cars farther on: the merge jams at ${clock(few.breakdownMin)}, ` +
+          `and the jam backs up past the exit, so people who only want to get off are stuck in it too. Everyone loses <b>${fmt(few.totalDelay)} hours</b>.`,
+        next: {
+          label: 'Send 15% to the exit',
+          run() {
+            setUp({ toll: 'booths', meter: 'none', exitPct: 15, camera: 'exit', at: 57, speed: 10 });
+            const t = runs.mine.totals;
+            return {
+              text: `<b>A few more cars get off, and the jam ${t.breakdownMin === null ? 'never starts' : `starts at ${clock(t.breakdownMin)}`}.</b> Only ${fmt(Ramp.throughFlow(params))} cars an hour reach the ramp now, so everyone fits. ` +
+                `The time lost drops from ${fmt(few.totalDelay)} hours to <b>${fmt(t.totalDelay)}</b>.`,
+            };
+          },
+        },
+      };
     },
     normal() {
       setUp({ fresh: true, toll: 'booths', meter: 'none', camera: 'merge', at: 0, speed: 60 });

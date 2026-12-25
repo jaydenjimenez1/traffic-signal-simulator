@@ -24,6 +24,10 @@
  * The merge lane doesn't add capacity (the freeway past it is no wider), but it
  * makes the merge less crowded: see mergeQuality.
  *
+ * Stage 24: an exit before the on-ramp. A share of the freeway cars leave there,
+ * which makes room for the ramp cars. Cars can't pass a jam to reach the exit, so
+ * a jam that backs up past it traps the drivers who only want to get off.
+ *
  * No DOM here: the page (ramp-app.js) and the tests both use these functions.
  */
 const Ramp = (function () {
@@ -39,6 +43,7 @@ const Ramp = (function () {
   const CASH_CAP = 350;      // cars the cash lane serves, veh/h (each one stops about 10 s)
   const EPASS_CAP = 1200;    // E-PASS lane beside a booth, veh/h (cars roll through)
   const OPEN_CAP = 1800;     // lane under an all-electronic gantry (no booths), veh/h
+  const EXIT_CAP = 2000;     // most a one-lane exit ramp carries, veh/h
   const S_FR = 45;           // speed on the ramp, mph (used by the 4-lane merge formula)
 
   const DEFAULTS = {
@@ -48,6 +53,7 @@ const Ramp = (function () {
     capDrop: 10,          // % capacity lost once the merge breaks down
     upstream: 6300,       // mainline demand in the peak hour, veh/h
     ramp: 800,            // ramp demand in the peak hour, veh/h
+    exitPct: 0,           // % of freeway cars that take the exit before the on-ramp (0 = no exit)
     shoulder: 70,         // demand before and after the peak, % of peak
     rampLanes: 2,
     storageFt: 2000,      // ramp length available for the queue, ft
@@ -120,15 +126,33 @@ const Ramp = (function () {
     return { pfm, v12, density, los, over };
   }
 
+  // Freeway cars left after the exit, in the peak hour: v_thru = (1 − P_exit) · v_up.
+  // No more than the freeway can bring there or the exit ramp can take away.
+  function throughFlow(p) {
+    const share = p.exitPct / 100;
+    return share > 0 ? (1 - share) * Math.min(p.upstream, diagram(p).Q, EXIT_CAP / share) : p.upstream;
+  }
+  // Where the exit is, in miles before the merge. A longer on-ramp starts
+  // farther back, and the exit has to come before it.
+  function exitDistance(p) {
+    return 0.8 + (1.4 * p.storageFt) / 5280;
+  }
+  // Daganzo's diverge: cars leave in the order they came, so if either way is
+  // full, everyone behind waits. S = what wants to go, R = room on the freeway ahead.
+  function diverge(S, R, share) {
+    const total = Math.min(S, R / (1 - share), share > 0 ? EXIT_CAP / share : Infinity);
+    return { main: total * (1 - share), exit: total * share };
+  }
+
   // Meter rate limits for the number of ramp lanes
   function rateLimits(p) {
     return { min: METER_MIN * p.rampLanes, max: METER_MAX * p.rampLanes };
   }
 
-  // Demand–capacity metering: let in just what fits, r = Q − v_up (within the limits)
+  // Demand–capacity metering: let in just what fits, r = Q − v_thru (within the limits)
   function demandCapacityRate(p) {
     const lim = rateLimits(p);
-    const raw = diagram(p).Q - p.upstream;
+    const raw = diagram(p).Q - throughFlow(p);
     return { raw, rate: Math.max(lim.min, Math.min(lim.max, raw)), ...lim };
   }
 
@@ -171,12 +195,13 @@ const Ramp = (function () {
   function breakdown(p) {
     const d = diagram(p);
     const ramp = tollServed(p, p.ramp); // the toll plaza may hold some back
-    const total = p.upstream + ramp;
+    const main = throughFlow(p);         // freeway cars that stay on past the exit
+    const total = main + ramp;
     if (total <= d.Q) return null;
     const qMain = d.Qdrop - ramp;        // mainline flow inside the queue
     const kQueue = d.kj - qMain / d.w;      // congested density at that flow
-    const kUp = p.upstream / p.ffs;         // arriving traffic, free-flowing
-    return { total, ramp, qMain, kQueue, kUp, u: shockSpeed(p.upstream, kUp, qMain, kQueue) };
+    const kUp = main / p.ffs;         // arriving traffic, free-flowing
+    return { total, main, ramp, qMain, kQueue, kUp, u: shockSpeed(main, kUp, qMain, kQueue) };
   }
 
   // Demand at time t (s): shoulder for 30 min, a 15-min rise, the peak hour,
@@ -194,15 +219,17 @@ const Ramp = (function () {
 
   /*
    * simulate(p): run 2.5 hours. The freeway is 2 miles of cells upstream of the
-   * merge and 0.5 mile downstream. Returns time series for the charts and totals.
+   * merge (more if the exit is farther back) and 0.5 mile downstream. Returns time series for the charts and totals.
    */
   function simulate(params) {
     const p = { ...DEFAULTS, ...params };
     if (p.toll === 'booths') p.rampLanes = 2;      // one cash lane, one E-PASS lane
     const d = diagram(p);
     const dx = (p.ffs * DT) / 3600;               // cell length, mi (a car at v_f crosses one cell per step)
-    const nUp = Math.round(2 / dx), nDown = Math.max(2, Math.round(0.5 / dx));
+    const share = p.exitPct / 100, exitCells = share > 0 ? Math.ceil(exitDistance(p) / dx) : 0;
+    const nUp = Math.max(Math.round(2 / dx), share > 0 ? exitCells + Math.round(0.5 / dx) : 0), nDown = Math.max(2, Math.round(0.5 / dx));
     const nCells = nUp + nDown, m = nUp;           // cell m is the merge
+    const e = share > 0 ? m - exitCells : -1;      // cars leave just before cell e (−1 = no exit)
     const n = new Array(nCells).fill(0);          // cars in each cell
     const lim = rateLimits(p);
     const store = storage(p);
@@ -213,8 +240,8 @@ const Ramp = (function () {
 
     // Start at the shoulder demand, free-flowing
     const k0 = (p.upstream * p.shoulder / 100) / p.ffs;
-    const k1 = Math.min(d.kc, (p.upstream + p.ramp) * p.shoulder / 100 / p.ffs);
-    for (let i = 0; i < nCells; i++) n[i] = (i < m ? k0 : k1) * dx;
+    const k1 = Math.min(d.kc, (p.upstream * (1 - share) + p.ramp) * p.shoulder / 100 / p.ffs);
+    for (let i = 0; i < nCells; i++) n[i] = (i < m ? (i < e ? k0 : k0 * (1 - share)) : k1) * dx;
 
     let rate = p.meter === 'fixed' ? p.rate : p.meter === 'responsive' ? lim.max : rampCap;
     // Two lines on the ramp: E (E-PASS) and C (cash). Without a cash lane everyone is in E.
@@ -223,13 +250,13 @@ const Ramp = (function () {
     const laneStore = split ? store / 2 : store;   // cars that fit in each line
     let qE = 0, qC = 0, cumEIn = 0, cumEOut = 0, cumCIn = 0, cumCOut = 0;
     let qRamp = 0, qOrigin = 0;
-    let cumRampIn = 0, cumRampOut = 0, cumMain = 0; // running counts: ramp arrivals, ramp cars merged, freeway cars past the merge
+    let cumRampIn = 0, cumRampOut = 0, cumMain = 0, cumExit = 0; // running counts: ramp arrivals, ramp cars merged, freeway cars past the merge, cars that took the exit
     const eIn = [], eOut = [], cIn = [], cOut = []; // cumulative counts each step, for FIFO waits
     const series = [];                            // one row per minute
     const cells = [];                             // speeds per cell, one row per 20 s
     let minute = { out: 0, main: 0, rampFlow: 0, steps: 0 };
     let ttt = 0, vmtTime = 0, rampDelay = 0, originDelay = 0;
-    let spillSteps = 0, maxQueue = 0, maxCash = 0, maxEpass = 0, overrideSteps = 0, peakOut = 0;
+    let spillSteps = 0, maxQueue = 0, maxCash = 0, maxEpass = 0, overrideSteps = 0, peakOut = 0, peakExit = 0;
     let breakdownAt = null, maxBackMi = 0, broken = false, brokenSteps = 0;
     let sinceUpdate = 0, detSum = 0, detN = 0;
     let arrived = n.reduce((a, b) => a + b, 0), departed = 0;   // car counts, to check none are lost
@@ -279,6 +306,9 @@ const Ramp = (function () {
       const y = new Array(nCells + 1).fill(0);    // y[i] = into cell i; y[nCells] = out of the last cell
       y[0] = Math.min(S0, R[0]);
       for (let i = 1; i < nCells; i++) if (i !== m) y[i] = Math.min(S[i - 1], R[i]);
+      // At the exit, y[e] is only the cars that stay on; the others leave from cell e − 1
+      let yExit = 0;
+      if (e > 0) { const dv = diverge(S[e - 1], R[e], share); y[e] = dv.main; yExit = dv.exit; }
       // Breakdown: more cars arrive at the merge than it can carry. It recovers
       // only when the queue at and just before the merge has cleared.
       if (!broken && S[m - 1] + Sr > d.Q + 1e-6) {
@@ -300,16 +330,18 @@ const Ramp = (function () {
       rampDelay += qRamp * h;
       originDelay += qOrigin * h;
       for (let i = 1; i <= nCells; i++) vmtTime += (y[i] * h * dx) / p.ffs; // free-flow time for the miles driven
+      vmtTime += (yExit * h * dx) / p.ffs;
 
       // Update cars in each cell and the two point queues
       for (let i = 0; i < nCells; i++) n[i] += (y[i] - (i + 1 === m ? y[m] : y[i + 1])) * h;
       n[m] += yRamp * h;
+      if (e > 0) n[e - 1] -= yExit * h;
       qOrigin = Math.max(0, qOrigin + (vUp - y[0]) * h);
       qE = Math.max(0, qE + (vE - took.main) * h);
       qC = Math.max(0, qC + (vC - took.ramp) * h);
       qRamp = qE + qC;
-      cumRampIn += vRamp * h; cumRampOut += yRamp * h; cumMain += y[m] * h;
-      arrived += (vUp + vRamp) * h; departed += y[nCells] * h;
+      cumRampIn += vRamp * h; cumRampOut += yRamp * h; cumMain += y[m] * h; cumExit += yExit * h;
+      arrived += (vUp + vRamp) * h; departed += (y[nCells] + yExit) * h;
       cumEIn += vE * h; cumEOut += took.main * h; cumCIn += vC * h; cumCOut += took.ramp * h;
       eIn.push(cumEIn); eOut.push(cumEOut); cIn.push(cumCIn); cOut.push(cumCOut);
 
@@ -325,7 +357,7 @@ const Ramp = (function () {
       for (let i = m; i >= 0; i--) if (n[i] / dx > d.kc * 1.05) back = (m - i + 1) * dx;
       if (qOrigin > 0.5) back = nUp * dx + qOrigin / Math.max(n[0] / dx, d.kc); // queue runs past the map edge
       maxBackMi = Math.max(maxBackMi, back);
-      if (t >= PEAK_START && t < PEAK_END) peakOut += y[m + 1] * h;
+      if (t >= PEAK_START && t < PEAK_END) { peakOut += y[m + 1] * h; peakExit += yExit * h; }
 
       // Per-minute series
       minute.out += y[m + 1]; minute.main += y[m]; minute.rampFlow += yRamp; minute.steps++;
@@ -350,7 +382,7 @@ const Ramp = (function () {
           t: (t + DT) / 60, speed: n.map((x) => speedOf(x / dx)), density: n.map((x) => x / dx),
           queue: qRamp, rate: meterRate, override: overrideOn, broken, rampFlow: yRamp, origin: qOrigin,
           cash: qC, epass: qE, spill, cumEIn, cumEOut, cumCIn, cumCOut,
-          cumMain, cumRampIn, cumRampOut,           // the 3D view places its cars with these
+          cumMain, cumExit, cumRampIn, cumRampOut,           // the 3D view places its cars with these
         });
       }
     }
@@ -371,10 +403,11 @@ const Ramp = (function () {
     const totalDelay = Math.max(0, ttt - vmtTime);
     const left = n.reduce((a, b) => a + b, 0) + qRamp + qOrigin;
     return {
-      params: p, diagram: d, dx, nUp, nDown, merge: m, det, store, laneStore, pShare,
+      params: p, diagram: d, dx, nUp, nDown, merge: m, exit: e, det, store, laneStore, pShare,
       series, cells,
       totals: {
         peakOut,                                 // cars past the merge in the peak hour
+        peakExit,                                // cars that took the exit in the peak hour
         totalDelay,                              // veh·h, everyone (freeway + ramp + off-map)
         rampDelay,
         mainDelay: Math.max(0, totalDelay - rampDelay),
@@ -392,8 +425,8 @@ const Ramp = (function () {
   }
 
   return {
-    DT, SPACING_FT, DETECTOR_MI, UPDATE_S, CELL_S, RAMP_LANE_CAP, CASH_CAP, EPASS_CAP, OPEN_CAP, S_FR, METER_MIN, METER_MAX, DEFAULTS, RISE, PEAK_START, PEAK_END, RUN_END,
-    laneCapacity, diagram, storage, tollCapacity, tollServed, mergeQuality, rateLimits, demandCapacityRate, rampQueue, responsiveRate,
+    DT, SPACING_FT, DETECTOR_MI, UPDATE_S, CELL_S, RAMP_LANE_CAP, CASH_CAP, EPASS_CAP, OPEN_CAP, EXIT_CAP, S_FR, METER_MIN, METER_MAX, DEFAULTS, RISE, PEAK_START, PEAK_END, RUN_END,
+    laneCapacity, diagram, storage, tollCapacity, tollServed, mergeQuality, throughFlow, exitDistance, diverge, rateLimits, demandCapacityRate, rampQueue, responsiveRate,
     merge, shockSpeed, breakdown, demandFactor, simulate,
   };
 })();
